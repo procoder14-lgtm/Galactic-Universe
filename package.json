@@ -1,0 +1,33 @@
+{
+  "name": "galactic-universe",
+  "private": true,
+  "version": "0.1.0",
+  "description": "GALACTIC UNIVERSE — browser-based voxel sandbox across a connected galaxy",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @galactic/web dev",
+    "dev:server": "pnpm --filter @galactic/server dev",
+    "dev:all": "pnpm -r --parallel --filter @galactic/web --filter @galactic/server dev",
+    "build": "pnpm -r build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "pnpm --filter @galactic/web test:e2e",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.1",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^4.1.12"
+  }
+}

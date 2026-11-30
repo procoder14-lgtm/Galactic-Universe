@@ -1,0 +1,131 @@
+import { Block, CHUNK_SIZE, CHUNK_VOLUME, PLANETS, SEA_LEVEL, WORLD_HEIGHT, type PlanetId } from '@galactic/shared';
+import { blockIndex } from './chunk.js';
+import { SimplexNoise, hash3 } from './noise.js';
+
+/**
+ * Deterministic terrain generator. Given the same seed + planet, client and server produce
+ * identical chunks, so only player edits need to be saved or sent over the network.
+ */
+export class TerrainGenerator {
+  private noise: SimplexNoise;
+  private caveNoise: SimplexNoise;
+  private detail: SimplexNoise;
+
+  constructor(
+    readonly seed: number,
+    readonly planetId: PlanetId,
+  ) {
+    this.noise = new SimplexNoise(seed);
+    this.caveNoise = new SimplexNoise(seed ^ 0x5bd1e995);
+    this.detail = new SimplexNoise(seed ^ 0x1b873593);
+  }
+
+  get planet() {
+    return PLANETS[this.planetId];
+  }
+
+  heightAt(x: number, z: number): number {
+    const p = this.planet;
+    const continent = this.noise.fbm2(x / 220, z / 220, 3);
+    const hills = this.noise.fbm2(x / 60 + 100, z / 60 - 100, 4);
+    let h = p.baseHeight + continent * p.heightScale * 0.8 + hills * p.heightScale * 0.45;
+    if (p.id === 'rubra') {
+      // Mesas: terrace the height for a plateau look.
+      const mesa = this.detail.noise2(x / 90, z / 90);
+      if (mesa > 0.35) h += 14 * Math.min(1, (mesa - 0.35) * 5);
+      h = Math.floor(h / 4) * 4 + (h % 4) * 0.25;
+    }
+    return Math.max(4, Math.min(WORLD_HEIGHT - 12, Math.floor(h)));
+  }
+
+  private isCave(x: number, y: number, z: number, surface: number): boolean {
+    if (y < 3 || y > surface - 3) return false;
+    const n = this.caveNoise.noise3(x / 28, y / 18, z / 28);
+    const n2 = this.caveNoise.noise3(x / 28 + 50, y / 18 + 50, z / 28 + 50);
+    return Math.abs(n) < 0.07 && Math.abs(n2) < 0.12;
+  }
+
+  generate(cx: number, cz: number): Uint8Array {
+    const out = new Uint8Array(CHUNK_VOLUME);
+    const p = this.planet;
+    const ox = cx * CHUNK_SIZE;
+    const oz = cz * CHUNK_SIZE;
+    const heights = new Int16Array(CHUNK_SIZE * CHUNK_SIZE);
+
+    for (let lz = 0; lz < CHUNK_SIZE; lz++) {
+      for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+        const x = ox + lx;
+        const z = oz + lz;
+        const h = this.heightAt(x, z);
+        heights[lx + lz * CHUNK_SIZE] = h;
+        const beach = h <= SEA_LEVEL + 1 && p.liquid !== Block.Air;
+        for (let y = 0; y < WORLD_HEIGHT; y++) {
+          let id: number = Block.Air;
+          if (y === 0) id = Block.Bedrock;
+          else if (y < h - 3) id = p.rock;
+          else if (y < h) id = beach ? p.shore : p.subsurface;
+          else if (y === h) id = beach ? p.shore : p.surface;
+          else if (y <= SEA_LEVEL && p.liquid !== Block.Air) id = p.liquid;
+
+          if (id === p.rock) {
+            const r = hash3(this.seed, x, y, z);
+            if (r < 0.012 && y < 60) id = Block.CoalOre;
+            else if (r < 0.018 && y < 40) id = p.id === 'rubra' ? Block.IronOre : r < 0.016 ? Block.IronOre : id;
+            else if (r < 0.0195 && y < 22) id = Block.CrystalOre;
+            if (p.id === 'rubra' && r > 0.985 && y < 50) id = Block.IronOre;
+          }
+          if (id !== Block.Air && id !== Block.Bedrock && id !== p.liquid && this.isCave(x, y, z, h)) {
+            id = Block.Air;
+          }
+          out[blockIndex(lx, y, lz)] = id;
+        }
+      }
+    }
+
+    if (p.treeChance > 0) this.placeTrees(out, cx, cz);
+    return out;
+  }
+
+  /** Trees can overlap chunk borders, so we scan a margin and write only in-chunk blocks. */
+  private placeTrees(out: Uint8Array, cx: number, cz: number) {
+    const p = this.planet;
+    const ox = cx * CHUNK_SIZE;
+    const oz = cz * CHUNK_SIZE;
+    for (let tz = -2; tz < CHUNK_SIZE + 2; tz++) {
+      for (let tx = -2; tx < CHUNK_SIZE + 2; tx++) {
+        const x = ox + tx;
+        const z = oz + tz;
+        if (hash3(this.seed ^ 0x7f4a7c15, x, 0, z) > p.treeChance) continue;
+        const h = this.heightAt(x, z);
+        if (h <= SEA_LEVEL + 1) continue;
+        const trunk = 4 + Math.floor(hash3(this.seed, x, 1, z) * 3);
+        const put = (bx: number, by: number, bz: number, id: number, onlyAir: boolean) => {
+          const lx = bx - ox;
+          const lz = bz - oz;
+          if (lx < 0 || lz < 0 || lx >= CHUNK_SIZE || lz >= CHUNK_SIZE || by >= WORLD_HEIGHT) return;
+          const idx = blockIndex(lx, by, lz);
+          if (onlyAir && out[idx] !== Block.Air) return;
+          out[idx] = id;
+        };
+        const leaves = p.id === 'glacius' ? Block.Snow : Block.Leaves;
+        const top = h + trunk;
+        for (let dy = -2; dy <= 1; dy++) {
+          const r = dy >= 0 ? 1 : 2;
+          for (let dx = -r; dx <= r; dx++) {
+            for (let dz = -r; dz <= r; dz++) {
+              if (Math.abs(dx) === r && Math.abs(dz) === r && hash3(this.seed, x + dx, top + dy, z + dz) < 0.5) continue;
+              put(x + dx, top + dy, z + dz, leaves, true);
+            }
+          }
+        }
+        for (let y = h + 1; y <= top; y++) put(x, y, z, Block.Log, false);
+        put(x, h, z, Block.Dirt, false);
+      }
+    }
+  }
+
+  /** A safe spawn height (top solid block + 1) at the given column. */
+  spawnHeight(x: number, z: number): number {
+    return Math.max(this.heightAt(x, z), SEA_LEVEL) + 2;
+  }
+}
