@@ -214,7 +214,7 @@ export class Game {
   private remotes = new Map<string, RemotePlayer>();
   private myId: string | null = null;
   private wasInWater = false;
-  private lightUniforms = { uNight: { value: 0 }, uTime: { value: 0 } };
+  private lightUniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uHeld: { value: new THREE.Vector4(0, 0, 0, 0) }, uHeldColor: { value: new THREE.Color(0, 0, 0) } };
   private lastFogWeather = 0;
 
   constructor(private canvas: HTMLCanvasElement, private opts: GameOptions) {
@@ -2172,6 +2172,15 @@ export class Game {
     this.hemi.intensity = 0.45 + 1.35 * d;
     this.lightUniforms.uNight.value = 1 - d;
     this.lightUniforms.uTime.value = (performance.now() / 1000) % 3600;
+    // Held light source: torches flicker, sabers hum steadily.
+    const hdef = itemDef(this.inventory.selectedStack?.item ?? '');
+    const hl = this.lightUniforms.uHeld.value;
+    if (hdef?.light && !this.piloting) {
+      const t = performance.now() / 1000;
+      const flicker = hdef.id === 'torch' ? 1 + Math.sin(t * 11) * 0.05 + Math.sin(t * 23.7) * 0.04 : 1 + Math.sin(t * 40) * 0.015;
+      hl.set(this.body.x - Math.sin(this.yaw) * 0.4, this.body.y + 1.3, this.body.z - Math.cos(this.yaw) * 0.4, hdef.light * flicker);
+      this.lightUniforms.uHeldColor.value.setHex(hdef.lightColor ?? hdef.glow ?? hdef.color).multiplyScalar(hdef.id === 'torch' || hdef.id === 'lamp' ? 1.1 : 0.9);
+    } else hl.w = 0;
     if (this.weather && Math.abs(this.weather.intensity - this.lastFogWeather) > 0.02) {
       this.lastFogWeather = this.weather.intensity;
       this.applyFog(this.weather.intensity);

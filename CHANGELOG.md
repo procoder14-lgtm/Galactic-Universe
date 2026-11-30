@@ -13,6 +13,9 @@
   and **Sentry** (a hovering guard that zaps enemies). Companions follow you, fight hostiles, catch up if you get far away,
   and stay or follow when you use/place on them. You can have up to 4, and they're saved with single-player worlds.
   Multiplayer works too, but there they aren't saved: when you leave, droids go back into your inventory and pets go back to the wild.
+- **Torches and held light:** craft 4 torches from coal on top of a stick and place them on solid ground (block light 14, flickering
+  flame). Holding a torch, Star Lamp, photon saber, energy blade or glowing crystal lights the area around you in that item's
+  colour. The effect is strongest at night and in caves.
 - **Creative catalogue** now sits at the top of the inventory in Creative mode, with search, category tabs and its own scroll box.
 - **Food:** apples (from leaves), raw meat (from grazers and vulpins) and Grilled Steak (cooked at a Fabricator).
 - **Item art:** every non-block item has a 16×16 pixel-art sprite with an outline, used for icons and as a 3D held item.

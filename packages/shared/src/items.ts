@@ -35,6 +35,10 @@ export interface ItemDef {
   projectile?: boolean;
   /** Companion items: the droid deployed. */
   droid?: 'rollo' | 'tinker' | 'sentry';
+  /** Held light: radius in blocks (torches, sabers, glowing crystals light up the area around you). */
+  light?: number;
+  /** Held light colour (defaults to `glow`, then the item colour). */
+  lightColor?: number;
   /** Flavour text shown in the inventory. */
   info?: string;
 }
@@ -63,14 +67,15 @@ export const ITEMS: Record<string, ItemDef> = {
   ice: blockItem('ice', 'Ice', Block.Ice, 0xa8d8f0),
   glass: blockItem('glass', 'Glass', Block.Glass, 0xcfeefa),
   metal_plate: blockItem('metal_plate', 'Metal Plate', Block.MetalPlate, 0xb9c2cc),
-  lamp: blockItem('lamp', 'Star Lamp', Block.Lamp, 0xfff1b0),
+  lamp: { ...blockItem('lamp', 'Star Lamp', Block.Lamp, 0xfff1b0), light: 11 },
+  torch: { ...blockItem('torch', 'Torch', Block.Torch, 0xffb050), light: 10, lightColor: 0xffb060, info: 'Lights up the area while you hold it. Place it on the ground to light up caves.' },
   workbench: blockItem('workbench', 'Crafting Table', Block.Workbench, 0xb08050),
   crafting_table: blockItem('crafting_table', 'Fabricator', Block.CraftingTable, 0x5c7a8a),
   basalt: blockItem('basalt', 'Basalt', Block.Basalt, 0x3c3a40),
   coal: mat('coal', 'Coal', 0x2a2a2a),
   iron_ore: mat('iron_ore', 'Iron Ore', 0xb08d72),
   iron_ingot: mat('iron_ingot', 'Iron Ingot', 0xd8d8d8),
-  star_crystal: mat('star_crystal', 'Star Crystal', 0x58e0ff, 'Glowing cyan crystal. Powers lamps, cells and azure sabers.'),
+  star_crystal: { ...mat('star_crystal', 'Star Crystal', 0x58e0ff, 'Glowing cyan crystal. Powers lamps, cells and azure sabers.'), light: 4 },
   stick: mat('stick', 'Stick', 0x8a6a42),
   plant_fiber: mat('plant_fiber', 'Plant Fiber', 0x9ac860, 'Twisted from tall grass. Bowstrings and fletching.'),
   arrow: mat('arrow', 'Arrow', 0xc8b090),
@@ -85,8 +90,8 @@ export const ITEMS: Record<string, ItemDef> = {
   iron_pick: { id: 'iron_pick', name: 'Iron Pickaxe', kind: 'tool', stack: 1, color: 0xd8d8d8, mineSpeed: 4.5, tier: 2 },
   crystal_drill: { id: 'crystal_drill', name: 'Crystal Drill', kind: 'tool', stack: 1, color: 0x58e0ff, mineSpeed: 8, tier: 3 },
   plasteel: mat('plasteel', 'Plasteel', 0x8a93a8),
-  neuro_core: mat('neuro_core', 'Neuro Core', 0xff5ab0, 'A thinking crystal. The brain of every droid — and violet sabers.'),
-  rift_shard: mat('rift_shard', 'Rift Shard', 0xff6a3a, 'Unstable ember crystal. Crimson sabers burn with it.'),
+  neuro_core: { ...mat('neuro_core', 'Neuro Core', 0xff5ab0, 'A thinking crystal. The brain of every droid — and violet sabers.'), light: 3 },
+  rift_shard: { ...mat('rift_shard', 'Rift Shard', 0xff6a3a, 'Unstable ember crystal. Crimson sabers burn with it.'), light: 3 },
   dark_alloy: blockItem('dark_alloy', 'Dark Alloy', Block.DarkAlloy, 0x2a2d38),
   lab_tile: blockItem('lab_tile', 'Lab Tile', Block.LabTile, 0xe8eef6),
   energy_cell: mat('energy_cell', 'Energy Cell', 0x7cf0a0),
@@ -95,10 +100,10 @@ export const ITEMS: Record<string, ItemDef> = {
   stone_sword: melee('stone_sword', 'Stone Sword', 'sword', 0x8a8d91, 5, 0.45),
   iron_sword: melee('iron_sword', 'Iron Sword', 'sword', 0xe0e4ea, 6, 0.42),
   katana: melee('katana', 'Katana', 'katana', 0xdfe8f0, 8, 0.3, { range: 3.8, info: 'Fast, sharp, curved. Quick slashes.' }),
-  energy_blade: melee('energy_blade', 'Energy Blade', 'blade', 0x9a7cff, 7, 0.4, { glow: 0xb89cff }),
-  photon_saber: melee('photon_saber', 'Photon Saber (Azure)', 'saber', 0x58c8ff, 10, 0.32, { glow: 0x58c8ff, range: 4, info: 'A humming blade of light focused through a star crystal.' }),
-  photon_saber_crimson: melee('photon_saber_crimson', 'Photon Saber (Crimson)', 'saber', 0xff3a3a, 11, 0.34, { glow: 0xff3a3a, range: 4 }),
-  photon_saber_violet: melee('photon_saber_violet', 'Photon Saber (Violet)', 'saber', 0xc05aff, 10, 0.28, { glow: 0xc05aff, range: 4 }),
+  energy_blade: melee('energy_blade', 'Energy Blade', 'blade', 0x9a7cff, 7, 0.4, { glow: 0xb89cff, light: 6 }),
+  photon_saber: melee('photon_saber', 'Photon Saber (Azure)', 'saber', 0x58c8ff, 10, 0.32, { glow: 0x58c8ff, light: 7, range: 4, info: 'A humming blade of light focused through a star crystal.' }),
+  photon_saber_crimson: melee('photon_saber_crimson', 'Photon Saber (Crimson)', 'saber', 0xff3a3a, 11, 0.34, { glow: 0xff3a3a, light: 7, range: 4 }),
+  photon_saber_violet: melee('photon_saber_violet', 'Photon Saber (Violet)', 'saber', 0xc05aff, 10, 0.28, { glow: 0xc05aff, light: 7, range: 4 }),
   // ── Ranged ──
   bow: gun('bow', 'Bow', 'bow', 0x9a6a3a, 7, 40, 0.7, 'arrow', { projectile: true, info: 'Uses arrows. Silent and long-ranged.' }),
   kunai: gun('kunai', 'Kunai', 'kunai', 0x8a93a8, 6, 22, 0.25, 'kunai', { projectile: true, info: 'Throwing knives — each throw uses one.' }),
@@ -159,6 +164,7 @@ const K = { P: 'planks', S: 'stick', C: 'cobble', I: 'iron_ingot', X: 'star_crys
 export const RECIPES: Recipe[] = ([
   { id: 'planks', output: { item: 'planks', count: 4 }, pattern: ['W'], key: { W: 'log' } },
   { id: 'stick', output: { item: 'stick', count: 4 }, pattern: ['P', 'P'], key: K },
+  { id: 'torch', output: { item: 'torch', count: 4 }, pattern: ['O', 'S'], key: K },
   { id: 'workbench', output: { item: 'workbench', count: 1 }, pattern: ['PP', 'PP'], key: K },
   { id: 'crafting_table', output: { item: 'crafting_table', count: 1 }, pattern: ['CPC', 'POP', 'CPC'], key: K },
   { id: 'wood_sword', output: { item: 'wood_sword', count: 1 }, pattern: ['P', 'P', 'S'], key: K, bench: true },

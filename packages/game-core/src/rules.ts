@@ -52,7 +52,7 @@ function itemIdForBlock(block: number): string | undefined {
     [Block.Dirt]: 'dirt', [Block.Sand]: 'sand', [Block.Log]: 'log', [Block.Planks]: 'planks',
     [Block.Cobble]: 'cobble', [Block.RedSand]: 'red_sand', [Block.RedRock]: 'red_rock', [Block.Snow]: 'snow',
     [Block.Ice]: 'ice', [Block.Glass]: 'glass', [Block.MetalPlate]: 'metal_plate', [Block.Lamp]: 'lamp',
-    [Block.CraftingTable]: 'crafting_table', [Block.Workbench]: 'workbench', [Block.Basalt]: 'basalt', [Block.Stone]: 'stone', [Block.Grass]: 'grass',
+    [Block.CraftingTable]: 'crafting_table', [Block.Workbench]: 'workbench', [Block.Torch]: 'torch', [Block.Basalt]: 'basalt', [Block.Stone]: 'stone', [Block.Grass]: 'grass',
     [Block.Leaves]: 'leaves',
   };
   return map[block];
@@ -108,7 +108,9 @@ export function tryPlace(
   if (existing === -1) return { ok: false, reason: 'chunk not loaded' };
   if (existing !== Block.Air && existing !== Block.Water) return { ok: false, reason: 'space occupied' };
   const placed = def.places;
-  if (blockDef(placed).plant) {
+  if (placed === Block.Torch) {
+    if (!isSolid(world.getBlock(x, y - 1, z))) return { ok: false, reason: 'torches stand on solid ground' };
+  } else if (blockDef(placed).plant) {
     if (world.getBlock(x, y - 1, z) !== Block.Farmland) return { ok: false, reason: 'seeds need farmland' };
   } else if (isSolid(placed) && aabbIntersectsBlock(a.feet.x, a.feet.y, a.feet.z, x, y, z)) {
     return { ok: false, reason: 'would trap player' };

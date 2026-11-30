@@ -1,4 +1,4 @@
-import { FACE_LAYER, TEXTURES, itemDef } from '@galactic/shared';
+import { FACE_LAYER, TEXTURES, blockDef, itemDef } from '@galactic/shared';
 import { textureDataUrl } from '../game/blockTextures';
 import { itemSpriteUrl } from '../game/itemSprites';
 
@@ -11,7 +11,9 @@ export function ItemIcon({ item, count }: { item: string; count?: number }) {
   const c = hex(d.color);
   return (
     <span className="item-icon" title={d.name}>
-      {d.kind === 'block' ? (
+      {d.kind === 'block' && d.places !== undefined && blockDef(d.places).plant ? (
+        <img className="sprite" src={textureDataUrl(TEXTURES[FACE_LAYER[d.places * 3 + 1]])} alt="" draggable={false} />
+      ) : d.kind === 'block' ? (
         <span className="cube" style={{ ['--c' as string]: c }}>
           {d.places !== undefined ? (
             <>

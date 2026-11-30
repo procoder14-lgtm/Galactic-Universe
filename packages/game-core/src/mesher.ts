@@ -168,7 +168,7 @@ export function meshChunk(padded: Uint8Array, light?: PaddedLight): ChunkMesh {
         const id = get(x, y, z);
         if (id !== Block.Air && blockDef(id).plant) {
           const pi = padIndex(x, y, z);
-          emitPlant(builders.opaque, x, y, z, id, light ? light.sky[pi] : 15, light ? light.block[pi] : 0);
+          emitPlant(blockDef(id).emissive ? builders.emissive : builders.opaque, x, y, z, id, light ? light.sky[pi] : 15, light ? light.block[pi] : 0);
         }
       }
 

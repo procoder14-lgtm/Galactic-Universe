@@ -244,6 +244,14 @@ R.wheat = (x, y) => {
 R.wheat_sprout = (x, y) => (x % 4 === 1 && y > 8 ? hex(y < 11 ? 0x7cc84a : 0x5aa834) : x % 4 === 2 && y > 10 && y < 13 ? hex(0x6ab040) : CLEAR);
 R.fungus = (x, y) => (y > 9 && (x * 7 + y) % 5 < 2 ? hex(y < 11 ? 0xffe09a : y < 12 ? 0xffc46a : 0xe89a40) : CLEAR);
 
+R.torch = (x, y) => {
+  if ((x === 7 || x === 8) && y >= 6) return hex(x === 7 ? 0x8a6a42 : 0x6a4a28);
+  if ((x === 7 || x === 8) && y === 5) return hex(0x3a2a1a);
+  const dx = Math.abs(x - 7.5), dy = y - 3.5;
+  if (dx < 1.6 && dy >= -2 && dy < 1.5) return hex(dx < 0.6 && dy > -1 ? 0xfffbe0 : dy < -1 ? 0xff7a20 : 0xffc040);
+  return CLEAR;
+};
+
 // ── Ores: clumps with a dark rim and a bright highlight pixel, set into stone ──
 const ore = (color: number, seed: number, glow = false): Px => {
   const r = rng(seed);

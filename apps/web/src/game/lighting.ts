@@ -15,7 +15,7 @@ const isLayer = (v: string, ...ids: number[]) => ids.map((id) => `abs(${v} - ${f
 export function applyVoxelMaterial(
   mat: THREE.MeshLambertMaterial | THREE.MeshBasicMaterial,
   atlas: THREE.DataArrayTexture,
-  uniforms: { uNight: { value: number }; uTime: { value: number } },
+  uniforms: { uNight: { value: number }; uTime: { value: number }; uHeld: { value: THREE.Vector4 }; uHeldColor: { value: THREE.Color } },
   kind: 'opaque' | 'translucent' | 'emissive',
 ) {
   const lit = kind !== 'emissive';
@@ -23,6 +23,8 @@ export function applyVoxelMaterial(
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = uniforms.uNight;
     shader.uniforms.uTime = uniforms.uTime;
+    shader.uniforms.uHeld = uniforms.uHeld;
+    shader.uniforms.uHeldColor = uniforms.uHeldColor;
     shader.uniforms.uAtlas = { value: atlas };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
@@ -59,6 +61,8 @@ export function applyVoxelMaterial(
         uniform highp sampler2DArray uAtlas;
         uniform float uNight;
         uniform float uTime;
+        uniform vec4 uHeld;
+        uniform vec3 uHeldColor;
         varying vec3 vWorld;
         varying vec2 vTexUv;
         varying float vLayer;
@@ -84,6 +88,13 @@ export function applyVoxelMaterial(
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
         float caveFloor = 0.045;
         outgoingLight = outgoingLight * max(vSky, caveFloor) + diffuseColor.rgb * vBlock * vec3(1.0, 0.86, 0.62) * (0.85 + 0.35 * uNight);
+        // Hand-held light (torch, photon saber…): smooth falloff around the player, strongest in the dark.
+        if (uHeld.w > 0.0) {
+          float hd = distance(vWorld, uHeld.xyz);
+          float hl = pow(clamp(1.0 - hd / uHeld.w, 0.0, 1.0), 1.7);
+          float dark = 1.0 - clamp(max(vSky, vBlock) * (1.0 - uNight * 0.85), 0.0, 1.0);
+          outgoingLight += diffuseColor.rgb * uHeldColor * hl * (0.25 + 0.95 * dark);
+        }
         #include <opaque_fragment>`);
     }
   };

@@ -58,7 +58,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
             <li>Break tall grass for plant fiber (bowstrings). Leaves sometimes drop apples; grazers drop meat — grill it at a Fabricator.</li>
             <li><b>Companions:</b> feed a vulpin meat or a grazer wheat to tame it. Build Rollo, Tinker or Sentry droids at a Fabricator and use them to deploy. Use/place on a companion to make it stay or follow.</li>
             <li>Till grass with a hoe, plant seeds, harvest wheat, bake bread.</li>
-            <li>Scuttlers hunt at night on hostile worlds. Build shelter and Star Lamps.</li>
+            <li>Scuttlers hunt at night on hostile worlds. Build shelter, place <b>torches</b> (coal on a stick) and Star Lamps. Holding a torch, lamp or photon saber lights the area around you.</li>
             <li>Health regenerates while you are well fed.</li>
             <li>Talk to Quartermaster Vex at the outpost for missions, trade and Operations.</li>
             <li>Shields absorb damage and recharge after 3 s out of combat. Abilities use energy.</li>

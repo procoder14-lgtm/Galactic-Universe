@@ -176,6 +176,18 @@ function blockCube(g: THREE.Group, block: number) {
   g.add(m);
 }
 
+function torch(g: THREE.Group) {
+  part(g, 0.045, 0.045, 0.42, lam(0x8a6a42), 0, 0, 0.05);
+  part(g, 0.06, 0.06, 0.06, lam(0x3a2a1a), 0, 0, -0.17);
+  const flame = new THREE.Group();
+  flame.name = 'flame';
+  part(flame, 0.07, 0.07, 0.09, glow(0xffc040), 0, 0, -0.22);
+  part(flame, 0.035, 0.035, 0.06, glow(0xfffbe0), 0, 0, -0.23);
+  part(flame, 0.1, 0.1, 0.12, halo(0xff8a30, 0.3), 0, 0, -0.23);
+  g.add(flame);
+  g.rotation.x = 1.15;
+}
+
 export function buildViewModel(item: string | null): THREE.Group {
   const g = new THREE.Group();
   const def = item ? itemDef(item) : undefined;
@@ -184,6 +196,7 @@ export function buildViewModel(item: string | null): THREE.Group {
   if (style === 'saber') saber(g, def.glow ?? 0x58c8ff);
   else if (item === 'energy_blade') energyBlade(g);
   else if (style === 'katana') katana(g);
+  else if (item === 'torch') torch(g);
   else if (style === 'bow') bow(g);
   else if (style && ['blaster', 'rifle', 'pistol', 'scatter', 'sniper'].includes(style)) gun(g, style);
   else if (def.kind === 'block' && def.places !== undefined) blockCube(g, def.places);
@@ -199,6 +212,7 @@ export function buildViewModel(item: string | null): THREE.Group {
   else if (def.kind === 'weapon' && (style === 'blaster' || style === 'rifle' || style === 'pistol' || style === 'scatter')) g.scale.setScalar(0.55);
   else if (style === 'saber' || item === 'energy_blade' || style === 'katana') g.scale.setScalar(0.65);
   else if (style === 'bow') g.scale.setScalar(0.5);
+  else if (item === 'torch') g.scale.setScalar(0.6);
   // Muzzle flash sprite (hidden until a shot).
   if (g.userData.muzzle) {
     const flash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), halo(def.glow ?? 0xffc080, 0.9));
@@ -241,6 +255,8 @@ export function poseViewModel(holder: THREE.Object3D, s: PoseState) {
   const g = holder.children[0] as THREE.Group | undefined;
   const flash = g?.getObjectByName('flash');
   if (flash) { flash.visible = a > 0.7; flash.rotation.z = t * 20; }
+  const flame = g?.getObjectByName('flame');
+  if (flame) flame.scale.setScalar(1 + Math.sin(t * 17) * 0.08 + Math.sin(t * 29) * 0.05);
   const blade = g?.getObjectByName('blade');
   if (blade) {
     // Blades hum: a tiny flicker in thickness.
