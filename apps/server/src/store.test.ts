@@ -109,3 +109,14 @@ for (const [kind, make] of backends) {
     });
   });
 }
+
+import { originAllowed, parseOrigins } from './auth.js';
+describe('allowed origins', () => {
+  it('tolerates trailing slashes, spaces and capitals in ALLOWED_ORIGINS', () => {
+    const allowed = parseOrigins(' https://Galactic-Universe.vercel.app/ , https://other.pages.dev');
+    expect(originAllowed(allowed, 'https://galactic-universe.vercel.app')).toBe(true);
+    expect(originAllowed(allowed, 'https://other.pages.dev')).toBe(true);
+    expect(originAllowed(allowed, 'https://evil.example')).toBe(false);
+    expect(originAllowed(parseOrigins(''), 'https://anything')).toBe(true);
+  });
+});

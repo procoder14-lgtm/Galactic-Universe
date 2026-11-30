@@ -23,6 +23,16 @@ export async function verifyPassword(password: string, stored: string): Promise<
 /** Only a hash of each session token is stored, so a database leak does not leak usable tokens. */
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
+/** Normalise an origin for comparison: trim, lower-case, drop trailing slashes (users often paste "https://x.app/"). */
+export const normalizeOrigin = (o: string) => o.trim().toLowerCase().replace(/\/+$/, '');
+
+/** Parse ALLOWED_ORIGINS ("a, b/, C") into normalised origins. */
+export const parseOrigins = (raw: string | undefined) => (raw ?? '').split(',').map(normalizeOrigin).filter(Boolean);
+
+export function originAllowed(allowed: string[], origin: string | undefined) {
+  return !allowed.length || allowed.includes(normalizeOrigin(origin ?? ''));
+}
+
 export function validateCredentials(name: unknown, password: unknown): string | null {
   if (typeof name !== 'string' || !/^[A-Za-z0-9_-]{3,16}$/.test(name)) return 'Name must be 3–16 letters, numbers, _ or -';
   if (typeof password !== 'string' || password.length < 8 || password.length > 128) return 'Password must be 8–128 characters';
@@ -99,7 +109,7 @@ export async function handleApi(
   const url = new URL(req.url ?? '/', 'http://x');
   if (!url.pathname.startsWith('/api/')) return false;
   const origin = req.headers.origin ?? '';
-  const allow = !allowedOrigins.length || allowedOrigins.includes(origin);
+  const allow = originAllowed(allowedOrigins, origin);
   if (allow && origin) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');

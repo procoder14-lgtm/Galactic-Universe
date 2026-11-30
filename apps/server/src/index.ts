@@ -4,11 +4,11 @@ import type { PlanetId, ServerMessage } from '@galactic/shared';
 import { seedFromString } from '@galactic/game-core';
 import { Room, parseClientMessage, type Identity } from './room.js';
 import { createStore, type Store } from './store.js';
-import { Auth, handleApi } from './auth.js';
+import { Auth, handleApi, originAllowed, parseOrigins } from './auth.js';
 
 const PORT = Number(process.env.PORT ?? 2567);
 /** Comma-separated list of allowed browser origins; empty = allow all (development). */
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const ALLOWED_ORIGINS = parseOrigins(process.env.ALLOWED_ORIGINS);
 const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 20);
 /** How often dirty chunks and player records are written to the store (write-through). */
 const FLUSH_MS = Number(process.env.FLUSH_MS ?? 5000);
@@ -75,7 +75,7 @@ const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: MAX_MSG
 
 wss.on('connection', (ws: WebSocket, req) => {
   const origin = req.headers.origin ?? '';
-  if (ALLOWED_ORIGINS.length && !ALLOWED_ORIGINS.includes(origin)) {
+  if (!originAllowed(ALLOWED_ORIGINS, origin)) {
     ws.close(4003, 'origin not allowed');
     return;
   }
