@@ -30,13 +30,13 @@ export const PLANETS: Record<PlanetId, PlanetDef> = {
   verdania: {
     id: 'verdania', name: 'Verdania', description: 'A temperate green world of forests, beaches and oceans.',
     surface: Block.Grass, subsurface: Block.Dirt, rock: Block.Stone, shore: Block.Sand, liquid: Block.Water,
-    treeChance: 0.012, heightScale: 18, baseHeight: 36, sky: 0x86b8f0, fog: 0xa8cdf2, sunColor: 0xfff4e0,
+    treeChance: 0.012, heightScale: 18, baseHeight: 36, sky: 0x4a90e8, fog: 0xc4e0f8, sunColor: 0xfff4e0,
     gravityScale: 1, creature: 'grazer', orbit: 3, mapColor: 0x4fa860,
   },
   rubra: {
     id: 'rubra', name: 'Rubra', description: 'A rust-red desert planet with towering mesas and rich iron.',
     surface: Block.RedSand, subsurface: Block.RedSand, rock: Block.RedRock, shore: Block.RedSand, liquid: Block.Air,
-    treeChance: 0, heightScale: 26, baseHeight: 34, sky: 0xe0a070, fog: 0xd89a6a, sunColor: 0xffd0a0,
+    treeChance: 0, heightScale: 26, baseHeight: 34, sky: 0xd8584c, fog: 0xf2a080, sunColor: 0xffd8b8,
     gravityScale: 0.8, creature: 'scuttler', orbit: 4.4, mapColor: 0xc8693a,
   },
   glacius: {
@@ -46,9 +46,9 @@ export const PLANETS: Record<PlanetId, PlanetDef> = {
     gravityScale: 1, creature: 'grazer', orbit: 5.8, mapColor: 0xcfe4f6,
   },
   umbra: {
-    id: 'umbra', name: 'Umbra', description: 'A dark volcanic moon covered in glowing alien moss.',
+    id: 'umbra', name: 'Umbra', description: 'A violet moon of glowcap forests and spore-lit moss.',
     surface: Block.AlienMoss, subsurface: Block.Basalt, rock: Block.Basalt, shore: Block.Basalt, liquid: Block.Air,
-    treeChance: 0, heightScale: 14, baseHeight: 34, sky: 0x241a3a, fog: 0x2e2246, sunColor: 0xc0a0ff,
+    treeChance: 0, heightScale: 14, baseHeight: 34, sky: 0x8a5ad8, fog: 0xc8a0f0, sunColor: 0xf0d8ff,
     gravityScale: 0.6, creature: 'scuttler', orbit: 7.2, mapColor: 0x7a4fc0,
   },
   helios: {

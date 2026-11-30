@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — 2026-11-30 — Visual overhaul
+- **Pixel-art block textures:** 46 original 16×16 textures (grass with dirt sides, bark & log rings, planks, cobble, ores,
+  sand, water, glass, sci-fi panels, glowcaps, ember crystals…) drawn procedurally at start-up into one GPU texture array
+  (~47 KB, no downloads); world-aligned UVs so textures stay upright and tile per block; textured inventory icons.
+- **Sky & atmosphere:** gradient sky dome with sun disc and glow, warm sunrise/sunset, fog matched to the horizon haze,
+  chunky shaded 3D clouds, planet-tinted ambient light; more vivid skies (coral Rubra, lavender Umbra, deeper Verdania blue).
+- **Ground cover:** tall grass and two kinds of flowers on grassy terrain.
+- **Weapons:** detailed first-person Plasma Blaster and Arc Rifle models with glowing emblems and coils.
+
 ## 0.4.0 — 2026-11-30 — Squad play, citadels, labs, boss intros, controllers
 - **Multiplayer progression:** XP, Explorer Rank, ability ranks (1–3), weapon upgrades and credits are saved per account on the
   server (PostgreSQL/Neon) and used by server-side combat. Guests keep progress until the server restarts.

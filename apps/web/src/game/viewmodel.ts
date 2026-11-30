@@ -21,19 +21,35 @@ export function buildViewModel(item: string | null): THREE.Group {
   if (!def) return g;
   switch (item) {
     case 'blaster': {
-      part(g, 0.12, 0.14, 0.5, lam(0x3a3f55), 0, 0, 0);
-      part(g, 0.09, 0.09, 0.22, lam(0x2a2d40), 0, 0.02, -0.34);
-      part(g, 0.1, 0.2, 0.09, lam(0x2a2d40), 0, -0.14, 0.12);
-      part(g, 0.13, 0.05, 0.26, glow(0xff7a4a), 0, 0.08, -0.02);
-      part(g, 0.06, 0.06, 0.02, glow(0xffd0a0), 0, 0.02, -0.46);
+      // Plasma Blaster: panelled body, top rail, glowing side emblem, finned muzzle.
+      const body = lam(0x34384c), dark = lam(0x1e2130), trim = lam(0x5a6078);
+      part(g, 0.13, 0.15, 0.46, body, 0, 0, 0);
+      part(g, 0.135, 0.02, 0.44, dark, 0, 0.03, 0);            // panel seam
+      part(g, 0.08, 0.04, 0.34, trim, 0, 0.095, -0.02);         // top rail
+      part(g, 0.1, 0.1, 0.16, dark, 0, 0.01, -0.3);             // barrel shroud
+      for (const z of [-0.26, -0.31, -0.36]) part(g, 0.115, 0.115, 0.015, trim, 0, 0.01, z); // fins
+      part(g, 0.06, 0.06, 0.03, glow(0xffb070), 0, 0.01, -0.395); // muzzle glow
+      part(g, 0.09, 0.22, 0.09, dark, 0, -0.16, 0.13);           // grip
+      part(g, 0.1, 0.05, 0.12, trim, 0, -0.06, 0.05);            // trigger guard
+      for (const sx of [-1, 1]) {
+        part(g, 0.02, 0.07, 0.07, glow(0x58e0ff), 0.07 * sx, 0.0, -0.06); // side emblems (both sides)
+        part(g, 0.02, 0.03, 0.03, glow(0xffffff), 0.075 * sx, 0.0, -0.06);
+      }
+      part(g, 0.14, 0.03, 0.12, glow(0xff7a4a), 0, -0.065, -0.12); // energy cell
       break;
     }
     case 'arc_rifle': {
-      part(g, 0.11, 0.13, 0.72, lam(0x2c3350), 0, 0, -0.05);
-      part(g, 0.06, 0.06, 0.3, lam(0x1e2238), 0, 0.03, -0.55);
-      part(g, 0.1, 0.18, 0.08, lam(0x1e2238), 0, -0.14, 0.15);
-      part(g, 0.12, 0.04, 0.5, glow(0x58e0ff), 0, 0.085, -0.05);
-      part(g, 0.04, 0.04, 0.32, glow(0x58e0ff), 0.065, 0, -0.1);
+      // Arc Rifle: long frame, scope, exposed cyan coils, stock.
+      const body = lam(0x2c3350), dark = lam(0x181c2c), trim = lam(0x4a5470);
+      part(g, 0.11, 0.13, 0.7, body, 0, 0, -0.05);
+      part(g, 0.115, 0.02, 0.68, dark, 0, -0.025, -0.05);
+      part(g, 0.05, 0.05, 0.32, dark, 0, 0.02, -0.55);           // barrel
+      for (let k = 0; k < 5; k++) part(g, 0.08, 0.08, 0.025, glow(0x58e0ff), 0, 0.02, -0.42 - k * 0.05); // coils
+      part(g, 0.06, 0.06, 0.2, trim, 0, 0.12, -0.05);            // scope
+      part(g, 0.05, 0.05, 0.01, glow(0x9ff0ff), 0, 0.12, -0.155);
+      part(g, 0.1, 0.18, 0.08, dark, 0, -0.14, 0.12);            // grip
+      part(g, 0.1, 0.12, 0.2, body, 0, -0.02, 0.36);             // stock
+      part(g, 0.12, 0.03, 0.46, glow(0x58e0ff), 0, 0.075, -0.05);
       break;
     }
     case 'energy_blade': {

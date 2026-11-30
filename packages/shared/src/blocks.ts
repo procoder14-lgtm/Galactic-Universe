@@ -37,6 +37,9 @@ export enum Block {
   Fungus = 35,
   PowerCore = 36,
   SupplyCrate = 37,
+  TallGrass = 38,
+  RedFlower = 39,
+  BlueFlower = 40,
 }
 
 export interface BlockDef {
@@ -110,6 +113,9 @@ export const BLOCKS: Record<number, BlockDef> = {
   [Block.Reactor]: d(Block.Reactor, 'Reactor Core', 0x6ff0ff, 0x4ad8f0, 0x40c0d8, { hardness: Infinity, emissive: true, drop: null }),
   [Block.PowerCore]: d(Block.PowerCore, 'Power Core', 0xff3a8a, 0xe02a70, 0xc02060, { hardness: 6, emissive: true, drop: 'rift_shard' }),
   [Block.SupplyCrate]: d(Block.SupplyCrate, 'Supply Crate', 0x5a6a50, 0x4a5a40, 0x3a4a30, { hardness: 0.8, drop: 'energy_cell' }),
+  [Block.TallGrass]: d(Block.TallGrass, 'Tall Grass', 0x6fb840, 0x5fa83a, 0x5fa83a, { solid: false, transparent: true, plant: true, hardness: 0.02, drop: null }),
+  [Block.RedFlower]: d(Block.RedFlower, 'Ember Bloom', 0xe8403a, 0x4f9a30, 0x4f9a30, { solid: false, transparent: true, plant: true, hardness: 0.02, drop: null }),
+  [Block.BlueFlower]: d(Block.BlueFlower, 'Skybell', 0x58a8ff, 0x4f9a30, 0x4f9a30, { solid: false, transparent: true, plant: true, hardness: 0.02, drop: null }),
   [Block.Beacon]: d(Block.Beacon, 'Survey Beacon', 0x9cff7a, 0x7ae060, 0x60c050, { hardness: Infinity, emissive: true, drop: null }),
   // Alien flora
   [Block.AlienStem]: d(Block.AlienStem, 'Alien Stalk', 0xd8b8c8, 0xc89cb4, 0xb88ca4, { hardness: 1 }),

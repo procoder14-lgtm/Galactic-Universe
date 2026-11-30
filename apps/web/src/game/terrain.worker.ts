@@ -17,7 +17,7 @@ let gen: TerrainGenerator | null = null;
 
 function transferables(m: ChunkMesh): Transferable[] {
   return [m.opaque, m.translucent, m.emissive].flatMap((b) => [
-    b.positions.buffer, b.normals.buffer, b.colors.buffer, b.uvs.buffer, b.light.buffer, b.indices.buffer,
+    b.positions.buffer, b.normals.buffer, b.colors.buffer, b.uvs.buffer, b.light.buffer, b.layer.buffer, b.indices.buffer,
   ]) as Transferable[];
 }
 

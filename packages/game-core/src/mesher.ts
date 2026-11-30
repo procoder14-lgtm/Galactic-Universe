@@ -1,4 +1,4 @@
-import { Block, CHUNK_SIZE, TRANSLUCENT, WORLD_HEIGHT, blockDef, faceVisible } from '@galactic/shared';
+import { Block, CHUNK_SIZE, FACE_LAYER, TRANSLUCENT, WORLD_HEIGHT, blockDef, faceVisible } from '@galactic/shared';
 
 /**
  * Greedy voxel mesher with per-vertex ambient occlusion.
@@ -18,6 +18,8 @@ export interface MeshBuffers {
   uvs: Float32Array;
   /** Per-vertex [sky, block] light, 0–255 (normalised in the shader). */
   light: Uint8Array;
+  /** Per-vertex texture-array layer (see shared/textures.ts). */
+  layer: Uint8Array;
   indices: Uint32Array;
 }
 
@@ -33,6 +35,7 @@ class Builder {
   col: number[] = [];
   uv: number[] = [];
   lt: number[] = [];
+  ly: number[] = [];
   idx: number[] = [];
   vcount = 0;
   build(): MeshBuffers {
@@ -42,6 +45,7 @@ class Builder {
       colors: new Uint8Array(this.col),
       uvs: new Float32Array(this.uv),
       light: new Uint8Array(this.lt),
+      layer: new Uint8Array(this.ly),
       indices: new Uint32Array(this.idx),
     };
   }
@@ -175,13 +179,6 @@ export function meshChunk(padded: Uint8Array, light?: PaddedLight): ChunkMesh {
   };
 }
 
-function rgb(hex: number, k: number): [number, number, number] {
-  return [
-    Math.min(255, ((hex >> 16) & 255) * k),
-    Math.min(255, ((hex >> 8) & 255) * k),
-    Math.min(255, (hex & 255) * k),
-  ];
-}
 
 function emitQuad(
   builders: { opaque: Builder; translucent: Builder; emissive: Builder },
@@ -192,7 +189,7 @@ function emitQuad(
   const ao = [(packed >> 8) & 3, (packed >> 10) & 3, (packed >> 12) & 3, (packed >> 14) & 3];
   const def = blockDef(id);
   const b = def.emissive ? builders.emissive : TRANSLUCENT.has(id) ? builders.translucent : builders.opaque;
-  const hex = f === 2 ? def.top : f === 3 ? def.bottom : def.side;
+  const tex = FACE_LAYER[id * 3 + (f === 2 ? 0 : f === 3 ? 2 : 1)];
   const plane = layer + (s > 0 ? 1 : 0);
   const corners: [number, number][] = [[i, j], [i + w, j], [i + w, j + h], [i, j + h]];
   const base = b.vcount;
@@ -205,13 +202,15 @@ function emitQuad(
     const nn = [0, 0, 0];
     nn[d] = s * 127;
     b.nor.push(nn[0], nn[1], nn[2]);
-    const k = def.emissive ? 1 : AO_CURVE[ao[c]] * FACE_SHADE[f];
-    const [r, g, bl] = rgb(hex, k);
-    b.col.push(r, g, bl);
-    // UVs in block units so a tiling detail texture keeps one texel grid per block.
-    const uu = c === 1 || c === 2 ? w : 0;
-    const vv = c >= 2 ? h : 0;
+    // Colour now only carries shading (AO + face direction); the texture carries the material.
+    const k = Math.round((def.emissive ? 1 : AO_CURVE[ao[c]] * FACE_SHADE[f]) * 255);
+    b.col.push(k, k, k);
+    // World-aligned UVs in block units (the texture array repeats per block): side faces map V to height
+    // so grass fringes and log bark stand upright; top/bottom use x/z.
+    const uu = d === 0 ? pos[2] : pos[0];
+    const vv = d === 1 ? pos[2] : pos[1];
     b.uv.push(uu, vv);
+    b.ly.push(tex);
     const lc = (lightPacked >>> (c * 8)) & 255;
     b.lt.push((lc & 15) * 17, (lc >> 4) * 17);
   }
@@ -225,8 +224,8 @@ function emitQuad(
 }
 
 function emitPlant(b: Builder, x: number, y: number, z: number, id: number, sky: number, blk: number) {
-  const def = blockDef(id);
-  const height = id === Block.WheatSprout ? 0.45 : 0.9;
+  const tex = FACE_LAYER[id * 3 + 1];
+  const height = id === Block.WheatSprout ? 0.6 : 1;
   const quads = [
     [[x + 0.15, z + 0.15], [x + 0.85, z + 0.85]],
     [[x + 0.85, z + 0.15], [x + 0.15, z + 0.85]],
@@ -238,9 +237,10 @@ function emitPlant(b: Builder, x: number, y: number, z: number, id: number, sky:
       vs.forEach((vv, c) => {
         b.pos.push(vv[0], vv[1], vv[2]);
         b.nor.push(0, 127, 0);
-        const [r, g, bl] = rgb(c >= 2 ? def.top : def.side, c >= 2 ? 1 : 0.75);
-        b.col.push(r, g, bl);
+        const k = c >= 2 ? 255 : 200;
+        b.col.push(k, k, k);
         b.uv.push(c === 1 || c === 2 ? 1 : 0, c >= 2 ? 1 : 0);
+        b.ly.push(tex);
         b.lt.push(sky * 17, blk * 17);
       });
       b.vcount += 4;

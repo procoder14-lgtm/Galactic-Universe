@@ -1,4 +1,5 @@
-import { itemDef } from '@galactic/shared';
+import { FACE_LAYER, TEXTURES, itemDef } from '@galactic/shared';
+import { textureDataUrl } from '../game/blockTextures';
 
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
@@ -11,7 +12,15 @@ export function ItemIcon({ item, count }: { item: string; count?: number }) {
   return (
     <span className="item-icon" title={d.name}>
       {d.kind === 'block' ? (
-        <span className="cube" style={{ ['--c' as string]: c }}><i /><i /><i /></span>
+        <span className="cube" style={{ ['--c' as string]: c }}>
+          {d.places !== undefined ? (
+            <>
+              <i style={{ backgroundImage: `url(${textureDataUrl(TEXTURES[FACE_LAYER[d.places * 3]])})` }} />
+              <i style={{ backgroundImage: `url(${textureDataUrl(TEXTURES[FACE_LAYER[d.places * 3 + 1]])})` }} />
+              <i style={{ backgroundImage: `url(${textureDataUrl(TEXTURES[FACE_LAYER[d.places * 3 + 1]])})` }} />
+            </>
+          ) : <><i /><i /><i /></>}
+        </span>
       ) : (
         <span className="glyph" style={{ color: c }}>{glyph}</span>
       )}

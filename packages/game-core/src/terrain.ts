@@ -80,6 +80,11 @@ export class TerrainGenerator {
           }
           out[blockIndex(lx, y, lz)] = id;
         }
+        // Ground cover: tall grass and flowers on grassy columns (sparse, cheap crossed quads).
+        if (!beach && p.surface === Block.Grass && h + 1 < WORLD_HEIGHT && out[blockIndex(lx, h, lz)] === Block.Grass) {
+          const r = hash3(this.seed ^ 0x51ed270b, x, h, z);
+          if (r < 0.14) out[blockIndex(lx, h + 1, lz)] = r < 0.008 ? Block.RedFlower : r < 0.015 ? Block.BlueFlower : Block.TallGrass;
+        }
       }
     }
 

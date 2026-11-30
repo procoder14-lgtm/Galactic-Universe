@@ -172,8 +172,9 @@ export class ChunkManager {
       g.setAttribute('position', new THREE.BufferAttribute(buf.positions, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(buf.normals, 3, true));
       g.setAttribute('color', new THREE.BufferAttribute(buf.colors, 3, true));
-      g.setAttribute('uv', new THREE.BufferAttribute(buf.uvs, 2));
+      g.setAttribute('tuv', new THREE.BufferAttribute(buf.uvs, 2));
       g.setAttribute('light', new THREE.BufferAttribute(buf.light, 2, true));
+      g.setAttribute('layer', new THREE.BufferAttribute(buf.layer, 1));
       g.setIndex(new THREE.BufferAttribute(buf.indices, 1));
       g.computeBoundingSphere();
       const m = new THREE.Mesh(g, mat);

@@ -17,8 +17,9 @@ import { ChunkManager } from './chunks';
 import { Avatar, makeNameTag } from './avatar';
 import { AudioFx } from './audio';
 import { CreatureView } from './creatures';
-import { Particles, Sky, Weather, makeDetailTexture } from './effects';
-import { applyVoxelLighting } from './lighting';
+import { Particles, Sky, Weather } from './effects';
+import { applyVoxelMaterial } from './lighting';
+import { blockTextureArray } from './blockTextures';
 import { LodManager } from './lod';
 import { SHIP, buildShipMesh } from './ship';
 import { Vfx } from './vfx';
@@ -222,7 +223,8 @@ export class Game {
     this.scene.background = skyColor;
     this.scene.fog = new THREE.Fog(planet.fog, 1, 2);
 
-    this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a8070, 1.6);
+    // Ambient light picks up the planet's sky colour (warm Rubra, violet Umbra…).
+    this.hemi = new THREE.HemisphereLight(new THREE.Color(0xffffff).lerp(new THREE.Color(planet.sky), 0.28), 0x8a8070, 1.6);
     this.sun = new THREE.DirectionalLight(planet.sunColor, 1.6);
     if (q.shadows) {
       this.sun.castShadow = true;
@@ -234,15 +236,15 @@ export class Game {
     }
     this.scene.add(this.hemi, this.sun, this.sun.target);
 
-    const detail = makeDetailTexture();
-    detail.colorSpace = THREE.NoColorSpace;
+    const atlas = blockTextureArray();
     const materials = {
-      opaque: new THREE.MeshLambertMaterial({ vertexColors: true, map: detail }),
-      translucent: new THREE.MeshLambertMaterial({ vertexColors: true, map: detail, transparent: true, opacity: 0.62, depthWrite: false }),
-      emissive: new THREE.MeshBasicMaterial({ vertexColors: true, map: detail }),
+      opaque: new THREE.MeshLambertMaterial({ vertexColors: true }),
+      translucent: new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 1, depthWrite: false }),
+      emissive: new THREE.MeshBasicMaterial({ vertexColors: true }),
     };
-    applyVoxelLighting(materials.opaque, this.lightUniforms);
-    applyVoxelLighting(materials.translucent, this.lightUniforms);
+    applyVoxelMaterial(materials.opaque, atlas, this.lightUniforms, 'opaque');
+    applyVoxelMaterial(materials.translucent, atlas, this.lightUniforms, 'translucent');
+    applyVoxelMaterial(materials.emissive, atlas, this.lightUniforms, 'emissive');
 
     this.world = new World(opts.net ? opts.net.welcome.seed : planetSeed(save), planet.id);
     if (opts.net) {
@@ -261,9 +263,9 @@ export class Game {
     this.scene.add(this.lod.group);
     this.applyFog();
 
-    this.sky = new Sky(skyColor.clone(), q.clouds, q.stars);
+    this.sky = new Sky(skyColor.clone(), new THREE.Color(planet.fog), q.clouds, q.stars, planet.kind === 'station');
     if (opts.net) this.sky.time = opts.net.welcome.time ?? this.sky.time;
-    this.scene.add(this.sky.stars, this.sky.clouds);
+    this.scene.add(this.sky.dome, this.sky.stars, this.sky.clouds);
     if (q.weather && (planet.id === 'verdania' || planet.id === 'glacius')) {
       this.weather = new Weather(q.particles * 6, planet.id === 'glacius');
       this.scene.add(this.weather.points);
