@@ -90,7 +90,18 @@ for (const [kind, make] of backends) {
       if (store2 !== store) await store2.close();
     });
 
-    it('guests are labelled and cannot take an account name', () => {
+    it('account profiles (multiplayer progression) round-trip', async () => {
+      const acc = (await store.createAccount(`Prof${uniq()}`, 'h'))!;
+      expect(await store.loadProfile(acc.id)).toBeNull();
+      const prof = { progression: { xp: 5, rank: 3, abilityPoints: 1, suits: ['striker'], activeSuit: 'striker', abilityRanks: { dash: 2 }, weaponLevels: { blaster: 2 }, looks: {} }, credits: 77 };
+      await store.saveProfiles([[acc.id, prof as never]]);
+      await store.saveProfiles([[acc.id, { ...prof, credits: 80 } as never]]);
+      const got = await store.loadProfile(acc.id);
+      expect(got?.credits).toBe(80);
+      expect(got?.progression.abilityRanks).toEqual({ dash: 2 });
+    });
+
+        it('guests are labelled and cannot take an account name', () => {
       const room = new Room(`g${uniq()}`, 1, 'verdania');
       const g = room.join(conn(), 'Admin', PROTOCOL_VERSION)!;
       expect(g.name).toBe('Admin·guest');

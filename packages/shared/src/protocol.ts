@@ -24,6 +24,9 @@ export type ClientMessage =
   /** Exosuit choice + looks (multiplayer loadouts are free; abilities validated server-side). */
   | { t: 'loadout'; suit: string; look: { primary: number; accent: number; helmet: number } }
   | { t: 'ability'; ability: string; rank: number; pos: Vec3; dir: Vec3 }
+  /** Spend account progression (server-validated). */
+  | { t: 'rank_ability'; ability: string }
+  | { t: 'upgrade_weapon'; item: string }
   | { t: 'trade_offer'; to: string; give: TradeItem[]; want: TradeItem[] }
   | { t: 'trade_respond'; id: number; accept: boolean }
   | { t: 'craft'; recipe: string; seq: number }
@@ -52,6 +55,8 @@ export type ServerMessage =
   | { t: 'look'; id: string; suit: string; look: { primary: number; accent: number; helmet: number } }
   /** Server-side exosuit state for the receiving player. */
   | { t: 'exo'; energy: number; shield: number; overshield: number; veil: number }
+  /** Account progression snapshot (XP, rank, ability ranks, weapon levels, credits). */
+  | { t: 'progress'; progression: unknown; credits: number; gained?: { xp: number; credits: number; ranks: number } }
   | { t: 'trade_offer'; id: number; from: { id: string; name: string }; give: TradeItem[]; want: TradeItem[] }
   | { t: 'trade_result'; id: number; status: 'sent' | 'accepted' | 'declined' | 'failed' | 'expired'; reason?: string }
   | { t: 'player_join'; player: PlayerState }
@@ -67,4 +72,4 @@ export type ServerMessage =
 export type InventorySnapshot = ({ item: string; count: number } | null)[];
 export interface TradeItem { item: string; count: number }
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;

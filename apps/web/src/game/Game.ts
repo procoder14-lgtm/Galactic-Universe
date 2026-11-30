@@ -675,6 +675,16 @@ export class Game {
           this.scene.add(r.avatar.root);
           break;
         }
+        case 'progress': {
+          const local = this.progression;
+          const srv = m.progression as Progression;
+          // Server owns XP/ranks/upgrades; suit choice and looks stay local (all suits are free online).
+          this.progression = { ...srv, suits: local.suits, activeSuit: local.activeSuit, looks: local.looks };
+          this.mpCredits = m.credits;
+          if (m.gained?.ranks) { this.audio.play('quest'); this.toast(`Explorer Rank ${srv.rank}! +${m.gained.ranks} ability point (Suit Bay: G)`, 'good'); }
+          this.emit();
+          break;
+        }
         case 'exo':
           this.combat.energy = m.energy; this.combat.shield = m.shield; this.combat.overshield = m.overshield; this.combat.veilT = m.veil;
           break;
@@ -1107,12 +1117,17 @@ export class Game {
     this.opts.net.client.send({ t: 'loadout', suit: this.progression.activeSuit, look: suitLook(this.progression) });
   }
 
+  /** Multiplayer: credits held in the account profile on the server. */
+  mpCredits = 0;
+
   rankAbility(id: AbilityId) {
+    if (this.opts.net) { this.opts.net.client.send({ t: 'rank_ability', ability: id }); return; }
     const err = rankUpAbility(this.progression, id);
     if (err) this.toast(err, 'warn'); else { this.audio.play('quest'); this.emit(); }
   }
 
   upgradeWeapon(item: string) {
+    if (this.opts.net) { this.opts.net.client.send({ t: 'upgrade_weapon', item }); return; }
     const err = upgradeWeapon(this.progression, item, this.inventory, this.missions);
     if (err) this.toast(err, 'warn'); else { this.audio.play('craft'); this.toast(`${itemDef(item)?.name} upgraded to Mk ${this.progression.weaponLevels[item] + 1}`, 'good'); this.syncInventory(); }
   }

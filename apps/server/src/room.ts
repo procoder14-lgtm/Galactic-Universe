@@ -7,8 +7,9 @@ import {
   CreatureSim, Inventory, MELEE_RANGE, World, chunkKey, craft, creatureToNet, eat as eatFood, growCrops, isRanged,
   meleeCooldown, meleeDamage, raycastVoxels, tickVitals, tryBreak, tryPlace, worldToChunk, type ActorState,
   ABILITIES, SUITS, absorbDamage, castAbility, damageMultiplier, newCombatState, tickCombat, type CombatState, type SuitId,
+  XP_REWARDS, addXp, newProgression, rankUpAbility, rareDrop, upgradeWeapon, weaponBonus, type AbilityId,
 } from '@galactic/game-core';
-import type { PlayerRecord } from './store.js';
+import type { PlayerRecord, Profile } from './store.js';
 
 export interface Connection {
   send(msg: ServerMessage): void;
@@ -42,6 +43,8 @@ interface ServerPlayer {
   burstUntil: number;
   burstDist: number;
   exoT: number;
+  /** Account progression (guests: in-memory only). */
+  profile: Profile;
 }
 
 export interface RoomSnapshot {
@@ -53,7 +56,10 @@ export interface RoomSnapshot {
   state?: Record<string, unknown>;
 }
 
-export interface Identity { accountId: string; name: string; record: PlayerRecord | null }
+export interface Identity { accountId: string; name: string; record: PlayerRecord | null; profile?: Profile | null }
+
+/** Credits per kill in multiplayer (operations pay more). */
+export const KILL_CREDITS: Record<string, number> = { grazer: 1, scuttler: 4, stalker: 8, drone: 6, brute: 15, warden: 120 };
 
 const STARTER_KIT: [string, number][] = [['stone_pick', 1], ['planks', 32], ['glass', 16], ['lamp', 8], ['bread', 4]];
 const MAX_EDITS_PER_SEC = 12;
@@ -73,6 +79,7 @@ export class Room {
   readonly dirtyChunks = new Set<string>();
   /** Account records of players who left since the last flush. */
   private leftRecords: [string, PlayerRecord][] = [];
+  private leftProfiles: [string, Profile][] = [];
   readonly creatures: CreatureSim;
   /** Planted crops: "x,y,z" → room play-time (ms) when planted. */
   crops: Record<string, number> = {};
@@ -145,6 +152,7 @@ export class Room {
       dead: false, lastAttackAt: 0, movedRecently: false,
       combat: newCombatState('striker'), look: { primary: SUITS.striker.colors[0], accent: SUITS.striker.colors[1], helmet: 0 },
       burstUntil: 0, burstDist: 0, exoT: 0,
+      profile: identity?.profile ? structuredClone(identity.profile) : { progression: newProgression(), credits: 0 },
     };
     this.players.set(p.id, p);
     const edits: [number, number, number, number][] = [];
@@ -160,6 +168,7 @@ export class Room {
       players: [...this.players.values()].map(publicState), edits, inventory: inv.snapshot(), time: this.time,
     });
     conn.send({ t: 'vitals', health: p.vitals.health, hunger: p.vitals.hunger, dead: false });
+    this.sendProgress(p);
     this.broadcast({ t: 'player_join', player: publicState(p) }, p.id);
     for (const o of this.players.values()) if (o.id !== p.id) conn.send({ t: 'look', id: o.id, suit: o.combat.suit, look: o.look });
     this.broadcast({ t: 'chat', from: 'server', text: `${name} joined` });
@@ -170,8 +179,9 @@ export class Room {
     const p = this.players.get(id);
     if (!p) return;
     for (const t of [...this.trades.values()]) if (t.from === id || t.to === id) this.trades.delete(t.id);
-    if (p.accountId) this.leftRecords.push([p.accountId, this.record(p)]);
+    if (p.accountId) { this.leftRecords.push([p.accountId, this.record(p)]); this.leftProfiles.push([p.accountId, structuredClone(p.profile)]); }
     else this.savedInventories[p.name] = p.inventory.snapshot();
+    this.profileDirty.delete(id);
     this.players.delete(id);
     this.dirty = true;
     this.broadcast({ t: 'player_leave', id });
@@ -189,6 +199,19 @@ export class Room {
       case 'attack': return this.handleAttack(p, msg);
       case 'loadout': return this.handleLoadout(p, msg);
       case 'ability': return this.handleAbility(p, msg);
+      case 'rank_ability': {
+        const err = rankUpAbility(p.profile.progression, msg.ability as AbilityId);
+        if (err || !ABILITIES[msg.ability as AbilityId]) p.conn.send({ t: 'chat', from: 'server', text: err ?? 'Unknown ability' });
+        else this.profileDirty.add(p.id);
+        return this.sendProgress(p);
+      }
+      case 'upgrade_weapon': {
+        if (!['energy_blade', 'blaster', 'arc_rifle'].includes(msg.item)) return;
+        const err = upgradeWeapon(p.profile.progression, msg.item, p.inventory, p.profile);
+        if (err) p.conn.send({ t: 'chat', from: 'server', text: err });
+        else { this.profileDirty.add(p.id); p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() }); }
+        return this.sendProgress(p);
+      }
       case 'trade_offer': return this.handleTradeOffer(p, msg);
       case 'trade_respond': return this.handleTradeRespond(p, msg);
       case 'shoot': return this.handleShoot(p, msg);
@@ -369,7 +392,7 @@ export class Room {
   private handleAbility(p: ServerPlayer, m: Extract<ClientMessage, { t: 'ability' }>) {
     const slot = SUITS[p.combat.suit].abilities.indexOf(m.ability as never);
     if (slot < 0) return;
-    const r = castAbility(p.combat, slot as 0 | 1 | 2, {});
+    const r = castAbility(p.combat, slot as 0 | 1 | 2, p.profile.progression.abilityRanks);
     if (!r.ok) { this.sendExo(p); return; }
     const at = { x: p.pos.x, y: p.pos.y + 1, z: p.pos.z };
     let radius = 1.5;
@@ -382,7 +405,7 @@ export class Room {
         const mult = damageMultiplier(p.combat, false);
         for (const k of this.creatures.damageRadius(at.x, at.y, at.z, r.extent, r.power * mult, r.ability === 'pulse' ? 10 : 12)) {
           p.inventory.add(k.drop.item, k.drop.count);
-          p.conn.send({ t: 'chat', from: 'server', text: `You defeated a ${k.kind} (+${k.drop.count} ${itemDef(k.drop.item)?.name})` });
+          this.reward(p, k.kind);
         }
         p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
         break;
@@ -402,6 +425,28 @@ export class Room {
     this.broadcast({ t: 'fx', from: p.id, ability: r.ability, pos: at, radius, color: p.look.accent }, p.id);
     this.sendExo(p);
     void ABILITIES;
+  }
+
+  /** Profiles changed since the last flush (by player id). */
+  readonly profileDirty = new Set<string>();
+
+  /** XP, credits, energy and rare drops for a kill (shared rules with single-player). */
+  reward(p: ServerPlayer, kind: string, extra?: { xp: number; credits: number }) {
+    const xp = (XP_REWARDS[kind] ?? 5) + (extra?.xp ?? 0);
+    const credits = (KILL_CREDITS[kind] ?? 1) + (extra?.credits ?? 0);
+    const ranks = addXp(p.profile.progression, xp);
+    p.profile.credits += credits;
+    p.combat.energy = Math.min(SUITS[p.combat.suit].energy, p.combat.energy + 5);
+    if (!extra) {
+      const rare = rareDrop(kind, Math.random());
+      if (rare) { p.inventory.add(rare.item, rare.count); p.conn.send({ t: 'chat', from: 'server', text: `Rare drop: ${rare.count}× ${itemDef(rare.item)?.name}` }); }
+    }
+    this.profileDirty.add(p.id);
+    this.sendProgress(p, { xp, credits, ranks });
+  }
+
+  sendProgress(p: ServerPlayer, gained?: { xp: number; credits: number; ranks: number }) {
+    p.conn.send({ t: 'progress', progression: p.profile.progression, credits: p.profile.credits, gained });
   }
 
   private sendExo(p: ServerPlayer) {
@@ -427,7 +472,7 @@ export class Room {
     const d = Math.hypot(c.body.x - eye.x, c.body.y + 0.5 - eye.y, c.body.z - eye.z);
     if (d > MELEE_RANGE + 1.5) return; // latency slack
     p.lastAttackAt = t;
-    this.applyHit(p, c, meleeDamage(item) * damageMultiplier(p.combat, true));
+    this.applyHit(p, c, meleeDamage(item) * damageMultiplier(p.combat, true) * weaponBonus(p.profile.progression, item));
   }
 
   private handleShoot(p: ServerPlayer, m: Extract<ClientMessage, { t: 'shoot' }>) {
@@ -447,13 +492,15 @@ export class Room {
     const maxD = wall ? wall.distance : range;
     const hit = this.creatures.raycast(eye.x, eye.y, eye.z, nd.x, nd.y, nd.z, maxD);
     this.broadcast({ t: 'shot', from: p.id, origin: eye, dir: nd, dist: hit ? hit.distance : maxD });
-    if (hit) this.applyHit(p, hit.creature, def.damage ?? 6);
+    if (hit) this.applyHit(p, hit.creature, (def.damage ?? 6) * damageMultiplier(p.combat, false) * weaponBonus(p.profile.progression, m.item));
     p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
   }
 
   private applyHit(p: ServerPlayer, c: Parameters<CreatureSim['damage']>[0], dmg: number) {
+    const kind = c.kind;
     const drop = this.creatures.damage(c, dmg, p.pos.x, p.pos.z);
     if (drop) {
+      this.reward(p, kind);
       p.inventory.add(drop.item, drop.count);
       p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
       p.conn.send({ t: 'chat', from: 'server', text: `You defeated a creature (+${drop.count} ${itemDef(drop.item)?.name})` });
@@ -555,15 +602,19 @@ export class Room {
   }
 
   /** Everything that must be written to the store since the last call. */
-  takeDirty(): { chunks: [string, number[]][]; players: [string, PlayerRecord][] } {
+  takeDirty(): { chunks: [string, number[]][]; players: [string, PlayerRecord][]; profiles: [string, Profile][] } {
     const all = this.world.exportEdits();
     const chunks: [string, number[]][] = [...this.dirtyChunks].map((k) => [k, all[k] ?? []]);
     this.dirtyChunks.clear();
     const players: [string, PlayerRecord][] = [...this.leftRecords];
     this.leftRecords = [];
     for (const pl of this.players.values()) if (pl.accountId) players.push([pl.accountId, this.record(pl)]);
+    const profiles: [string, Profile][] = [...this.leftProfiles];
+    this.leftProfiles = [];
+    for (const id of this.profileDirty) { const pl = this.players.get(id); if (pl?.accountId) profiles.push([pl.accountId, structuredClone(pl.profile)]); }
+    this.profileDirty.clear();
     this.dirty = false;
-    return { chunks, players };
+    return { chunks, players, profiles };
   }
 
   hasAccount(accountId: string) {
@@ -596,7 +647,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   try {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return null;
-    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'attack', 'shoot', 'respawn', 'trade_offer', 'trade_respond', 'loadout', 'ability'].includes(m.t)) return null;
+    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'attack', 'shoot', 'respawn', 'trade_offer', 'trade_respond', 'loadout', 'ability', 'rank_ability', 'upgrade_weapon', 'op_start', 'op_abandon', 'op_interact'].includes(m.t)) return null;
     return m as ClientMessage;
   } catch {
     return null;

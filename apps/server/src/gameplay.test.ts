@@ -83,7 +83,7 @@ describe('creatures and combat (server-authoritative)', () => {
     advance(1000);
     room.handle(p.id, { t: 'shoot', dir: { x: 0, y: -0.1, z: -1 }, item: 'blaster', seq: 1 });
     expect(p.inventory.count('energy_cell')).toBe(1);
-    expect(cr.health).toBe(4);
+    expect(cr.health).toBeCloseTo(10 - 6 * 1.15); // Striker passive +15%
     expect(c.sent.some((m) => m.t === 'shot')).toBe(true);
     advance(1000);
     room.handle(p.id, { t: 'shoot', dir: { x: 0, y: 0, z: 1 }, item: 'blaster', seq: 2 });
@@ -223,5 +223,38 @@ describe('exosuits in multiplayer (server-authoritative)', () => {
     adv(2000);
     room.handle(a.id, { t: 'move', pos: { x: a.pos.x + 60, y: a.pos.y, z: a.pos.z }, yaw: 0, pitch: 0, seq: 2 });
     expect(ca.sent.filter((m) => m.t === 'correct').length).toBe(before + 1);
+  });
+});
+
+describe('account progression in multiplayer', () => {
+  it('kills award XP + credits; ranks and upgrades are server-validated and used in combat', () => {
+    const t = 0;
+    const room = new Room('prog', 4242, 'verdania', undefined, () => t);
+    const c = conn();
+    const p = room.join(c, 'Ace', PROTOCOL_VERSION, { accountId: '42', name: 'Ace', record: null, profile: null })!;
+    // Plenty of XP from a boss-sized kill.
+    room.reward(p, 'warden');
+    expect(p.profile.progression.rank).toBeGreaterThan(1);
+    expect(p.profile.credits).toBe(120);
+    const prog = c.sent.filter((m) => m.t === 'progress').pop();
+    expect(prog && prog.t === 'progress' && prog.gained?.xp).toBe(250);
+    // Rank up Pulse Wave twice (costs 1 then 2 points).
+    const pts = p.profile.progression.abilityPoints;
+    room.handle(p.id, { t: 'rank_ability', ability: 'pulse' });
+    expect(p.profile.progression.abilityRanks.pulse).toBe(2);
+    expect(p.profile.progression.abilityPoints).toBe(pts - 1);
+    room.handle(p.id, { t: 'rank_ability', ability: 'nonsense' });
+    // Rank 2 pulse reaches 7 blocks (rank 1: 6).
+    const cr = room.creatures.spawnAt('scuttler', p.pos.x + 6.6, p.pos.y, p.pos.z);
+    room.handle(p.id, { t: 'ability', ability: 'pulse', rank: 1, pos: { ...p.pos }, dir: { x: 0, y: 0, z: -1 } });
+    expect(cr.health).toBeLessThan(10);
+    // Weapon upgrade spends account credits + materials.
+    p.inventory.add('plasteel', 1);
+    room.handle(p.id, { t: 'upgrade_weapon', item: 'blaster' });
+    expect(p.profile.progression.weaponLevels.blaster).toBe(1);
+    expect(p.profile.credits).toBeLessThan(140);
+    // Profiles are included in the write-through flush.
+    const d = room.takeDirty();
+    expect(d.profiles.some(([id]) => id === '42')).toBe(true);
   });
 });

@@ -19,7 +19,7 @@ export function SuitBay({ game, hud, onClose }: { game: Game; hud: Hud; onClose:
   const s = SUITS[view];
   const owned = p.suits.includes(view);
   const look = suitLook(p, view);
-  const credits = game.missions.credits;
+  const credits = hud.online ? game.mpCredits : game.missions.credits;
   const online = !!hud.online;
 
   return (
@@ -31,7 +31,7 @@ export function SuitBay({ game, hud, onClose }: { game: Game; hud: Hud; onClose:
             <button className={tab === 'suits' ? 'on' : ''} onClick={() => setTab('suits')}>Exosuits</button>
             <button className={tab === 'weapons' ? 'on' : ''} onClick={() => setTab('weapons')}>Weapons</button>
           </div>
-          <span className="chip good">Rank {p.rank} · {p.abilityPoints} ability pt{p.abilityPoints === 1 ? '' : 's'}{online ? '' : ` · ◈ ${credits}`}</span>
+          <span className="chip good">Rank {p.rank} · {p.abilityPoints} ability pt{p.abilityPoints === 1 ? '' : 's'} · ◈ {credits}{online ? ' (account)' : ''}</span>
         </div>
 
         {tab === 'suits' && (
@@ -62,7 +62,7 @@ export function SuitBay({ game, hud, onClose }: { game: Game; hud: Hud; onClose:
                   <li key={id} className="ok">
                     <span className="chip">{['Z', 'X', 'R'][i]}</span>
                     <div className="r-text"><b>{a.name} · rank {rank}/3</b><small>{a.description} Cost {a.cost[rank - 1]} energy, cooldown {a.cooldown[rank - 1]} s.</small></div>
-                    {!online && <button className="btn small primary" disabled={rank >= 3 || p.abilityPoints < rank} onClick={() => game.rankAbility(id)}>{rank >= 3 ? 'Max' : `Rank up (${rank} pt)`}</button>}
+                    {<button className="btn small primary" disabled={rank >= 3 || p.abilityPoints < rank} onClick={() => game.rankAbility(id)}>{rank >= 3 ? 'Max' : `Rank up (${rank} pt)`}</button>}
                   </li>
                 );
               })}
@@ -87,7 +87,7 @@ export function SuitBay({ game, hud, onClose }: { game: Game; hud: Hud; onClose:
                 <button className="btn primary" onClick={() => game.buySuit(view)}>Unlock {s.name}</button>
               </>
             )}
-            {online && <p className="hint small">Multiplayer: every suit is available; ranks and upgrades come from your single-player progress later.</p>}
+            {online && <p className="hint small">Multiplayer: every suit is available. XP, ability ranks, weapon upgrades and credits are saved to your account on the server (guests lose them when the server restarts).</p>}
           </>
         )}
 
@@ -103,7 +103,7 @@ export function SuitBay({ game, hud, onClose }: { game: Game; hud: Hud; onClose:
                     <b>{def.name} · Mk {lvl + 1}</b>
                     <small>Damage {Math.round((def.damage ?? 0) * (1 + 0.15 * lvl) * 10) / 10}{def.ammo ? ` · uses ${itemDef(def.ammo)?.name}s` : ' · melee'}{lvl < MAX_WEAPON_LEVEL ? ` · next: ${c.credits}◈, ${c.plasteel} Plasteel${c.rift_shard ? ', 1 Rift Shard' : ''}` : ' · fully upgraded'}</small>
                   </div>
-                  {!online && <button className="btn small primary" disabled={lvl >= MAX_WEAPON_LEVEL} onClick={() => game.upgradeWeapon(w)}>Upgrade</button>}
+                  <button className="btn small primary" disabled={lvl >= MAX_WEAPON_LEVEL} onClick={() => game.upgradeWeapon(w)}>Upgrade</button>
                 </li>
               );
             })}

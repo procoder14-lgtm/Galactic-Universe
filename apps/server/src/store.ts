@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import pg from 'pg';
 import type { InventorySnapshot, PlanetId, Vec3 } from '@galactic/shared';
+import type { Progression } from '@galactic/game-core';
 
 /**
  * Persistence for the multiplayer server.
@@ -12,6 +13,8 @@ import type { InventorySnapshot, PlanetId, Vec3 } from '@galactic/shared';
 export interface Account { id: string; name: string }
 export interface PlayerRecord { inventory: InventorySnapshot; pos?: Vec3; vitals?: { health: number; hunger: number } }
 export interface RoomRecord { seed: number; planet: PlanetId; edits: Record<string, number[]>; state: Record<string, unknown> }
+/** Account-wide multiplayer progression (shared across rooms). */
+export interface Profile { progression: Progression; credits: number }
 export type FriendStatus = 'friends' | 'incoming' | 'outgoing';
 export interface FriendEntry { id: string; name: string; status: FriendStatus }
 
@@ -25,6 +28,8 @@ export interface Store {
   saveRoomState(room: string, state: Record<string, unknown>): Promise<void>;
   loadPlayer(room: string, accountId: string): Promise<PlayerRecord | null>;
   savePlayers(room: string, records: [string, PlayerRecord][]): Promise<void>;
+  loadProfile(accountId: string): Promise<Profile | null>;
+  saveProfiles(records: [string, Profile][]): Promise<void>;
   createAccount(name: string, passwordHash: string): Promise<Account | null>;
   findAccountByName(name: string): Promise<(Account & { passwordHash: string }) | null>;
   createSession(accountId: string, tokenHash: string, expiresAt: number): Promise<void>;
@@ -69,6 +74,10 @@ const MIGRATIONS: string[] = [
      from_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
      to_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
      PRIMARY KEY (from_id, to_id));`,
+  `CREATE TABLE IF NOT EXISTS profiles (
+     account_id BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+     data JSONB NOT NULL,
+     updated_at TIMESTAMPTZ NOT NULL DEFAULT now());`,
 ];
 
 export class PgStore implements Store {
@@ -156,6 +165,19 @@ export class PgStore implements Store {
     }
   }
 
+  async loadProfile(accountId: string) {
+    const r = await this.pool.query('SELECT data FROM profiles WHERE account_id = $1', [accountId]);
+    return (r.rows[0]?.data as Profile) ?? null;
+  }
+
+  async saveProfiles(records: [string, Profile][]) {
+    for (const [id, prof] of records) {
+      await this.pool.query(
+        `INSERT INTO profiles (account_id, data) VALUES ($1, $2)
+         ON CONFLICT (account_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`, [id, JSON.stringify(prof)]);
+    }
+  }
+
   async createAccount(name: string, passwordHash: string) {
     const r = await this.pool.query(
       'INSERT INTO accounts (name, name_lower, password_hash) VALUES ($1, $2, $3) ON CONFLICT (name_lower) DO NOTHING RETURNING id, name',
@@ -214,6 +236,7 @@ interface FileDb {
   sessions: Record<string, { accountId: string; expiresAt: number }>;
   rooms: Record<string, RoomRecord & { players: Record<string, PlayerRecord> }>;
   friendships: [string, string][];
+  profiles?: Record<string, Profile>;
 }
 
 export class FileStore implements Store {
@@ -274,6 +297,16 @@ export class FileStore implements Store {
     const r = this.db.rooms[room];
     if (!r) return;
     for (const [id, rec] of records) r.players[id] = structuredClone(rec);
+    await this.flush();
+  }
+
+  async loadProfile(accountId: string) {
+    return structuredClone(this.db.profiles?.[accountId] ?? null);
+  }
+
+  async saveProfiles(records: [string, Profile][]) {
+    this.db.profiles ??= {};
+    for (const [id, p] of records) this.db.profiles[id] = structuredClone(p);
     await this.flush();
   }
 

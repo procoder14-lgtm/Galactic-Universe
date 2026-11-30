@@ -45,7 +45,8 @@ function getRoom(name: string): Promise<Room | null> {
 }
 
 async function flush(room: Room) {
-  const { chunks, players } = room.takeDirty();
+  const { chunks, players, profiles } = room.takeDirty();
+  if (profiles.length) await store.saveProfiles(profiles);
   if (chunks.length) await store.saveChunks(room.name, chunks);
   if (players.length) await store.savePlayers(room.name, players);
   const state = room.persistentState?.();
@@ -107,7 +108,7 @@ wss.on('connection', (ws: WebSocket, req) => {
         if (msg.token) {
           const acc = await auth.verify(msg.token);
           if (!acc) { conn.send({ t: 'error', message: 'Your login expired — please log in again.' }); ws.close(4005, 'auth'); return; }
-          identity = { accountId: acc.id, name: acc.name, record: await store.loadPlayer(roomName, acc.id) };
+          identity = { accountId: acc.id, name: acc.name, record: await store.loadPlayer(roomName, acc.id), profile: await store.loadProfile(acc.id) };
         }
         if (ws.readyState !== ws.OPEN) return;
         const p = r.join(conn, msg.name, msg.protocol, identity);
