@@ -17,7 +17,7 @@ function Bar({ value, max, kind, label }: { value: number; max: number; kind: st
 export function Hud({ hud, game, settings }: { hud: HudState; game: Game; settings: Settings }) {
   const selected = hud.inventory[hud.selected];
   return (
-    <div className={`hud ${hud.underwater ? 'underwater' : ''}`}>
+    <div className={`hud ${hud.underwater ? 'underwater' : ''} ${hud.cinematic ? 'in-cinematic' : ''}`}>
       <div className="crosshair" aria-hidden />
       <div className="top-left">
         {hud.online && <span className={`chip ${hud.online.status}`}>● {hud.online.status === 'connected' ? `Online · ${hud.online.players} player${hud.online.players === 1 ? '' : 's'}` : hud.online.status}</span>}
@@ -28,6 +28,12 @@ export function Hud({ hud, game, settings }: { hud: HudState; game: Game; settin
           <span className="chip mono">{hud.fps} FPS · res {Math.round(hud.renderScale * 100)}% · {hud.stats.chunks} chunks · {(hud.stats.triangles / 1000).toFixed(0)}k tris · {hud.stats.drawCalls} draws · {hud.stats.lodTiles} LOD · {hud.pos.join(', ')}</span>
         )}
       </div>
+      {hud.boss && !hud.cinematic && (
+        <div className="boss-bar" role="meter" aria-label={`${hud.boss.name} health`} aria-valuenow={hud.boss.hp} aria-valuemax={hud.boss.max}>
+          <b>{hud.boss.name}</b>
+          <div className="track"><div style={{ width: `${(hud.boss.hp / hud.boss.max) * 100}%` }} /></div>
+        </div>
+      )}
       {hud.op && (
         <div className={`op-tracker ${hud.op.status}`} role="status">
           <b>{hud.op.icon} {hud.op.name}</b>

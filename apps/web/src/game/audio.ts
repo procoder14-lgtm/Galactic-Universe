@@ -2,7 +2,7 @@
  * Procedural sound effects with the Web Audio API — no audio files to download, so the
  * initial load stays tiny. All sounds are original synthesis.
  */
-export type Sfx = 'dig' | 'break' | 'place' | 'step' | 'hurt' | 'eat' | 'click' | 'craft' | 'hit' | 'splash' | 'shoot' | 'quest' | 'engine';
+export type Sfx = 'dig' | 'break' | 'place' | 'step' | 'hurt' | 'eat' | 'click' | 'craft' | 'hit' | 'splash' | 'shoot' | 'quest' | 'engine' | 'boss';
 
 export class AudioFx {
   private ctx: AudioContext | null = null;
@@ -79,6 +79,12 @@ export class AudioFx {
       case 'shoot': this.tone(0.14, 1400, 220, 0.18, 'sawtooth'); return this.noise(0.06, 2500, 1, 0.12);
       case 'quest': this.tone(0.15, 523, 523, 0.15, 'triangle'); setTimeout(() => this.tone(0.15, 659, 659, 0.15, 'triangle'), 130); return void setTimeout(() => this.tone(0.3, 784, 784, 0.15, 'triangle'), 260);
       case 'engine': return this.noise(0.25, 120, 0.7, 0.18, 'lowpass');
+      case 'boss':
+        // Original ominous sting: low drone + descending minor-third hits.
+        this.tone(2.4, 55, 41, 0.35, 'sawtooth');
+        this.noise(1.2, 90, 0.6, 0.3, 'lowpass');
+        for (const [i, f] of [[0, 220], [1, 185], [2, 165]] as const) setTimeout(() => this.tone(0.6, f, f * 0.98, 0.18, 'square'), 350 + i * 420);
+        return;
     }
   }
 }

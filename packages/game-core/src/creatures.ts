@@ -28,6 +28,8 @@ export interface CreatureState {
   /** Boss phase (warden). */
   phase?: number;
   special?: number;
+  /** Boss intro: stands still (facing the players) while the cinematic plays. */
+  introT?: number;
 }
 
 export interface Projectile { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; damage: number }
@@ -136,6 +138,12 @@ export class CreatureSim {
       if (!target) { c.body.vx = c.body.vz = 0; continue; }
       const p = target;
       let speed = 0;
+      if ((c.introT ?? 0) > 0) {
+        c.introT! -= dt;
+        c.yaw = Math.atan2(-(p.x - c.body.x), -(p.z - c.body.z));
+        this.move(c, 0, dt);
+        continue;
+      }
       if (c.kind === 'drone') { this.updateDrone(c, p, dist, dt); continue; }
       if (c.kind === 'brute' && this.updateBrute(c, p, dist, dt, attacks)) continue;
       if (c.kind === 'warden') this.wardenPhase(c, p, dist, attacks, dt);

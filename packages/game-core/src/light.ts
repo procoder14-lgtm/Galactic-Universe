@@ -28,6 +28,7 @@ EMIT[Block.Reactor] = 15;
 EMIT[Block.Beacon] = 14;
 EMIT[Block.AlienCap] = 9;
 EMIT[Block.RedCrystal] = 10;
+EMIT[Block.PowerCore] = 13;
 
 export interface LightVolume { sky: Uint8Array; block: Uint8Array }
 

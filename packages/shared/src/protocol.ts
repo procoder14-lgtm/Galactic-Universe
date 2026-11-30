@@ -27,6 +27,10 @@ export type ClientMessage =
   /** Spend account progression (server-validated). */
   | { t: 'rank_ability'; ability: string }
   | { t: 'upgrade_weapon'; item: string }
+  /** Squad operations (one per room at a time). */
+  | { t: 'op_start'; type: string; difficulty: number }
+  | { t: 'op_abandon' }
+  | { t: 'op_interact' }
   | { t: 'trade_offer'; to: string; give: TradeItem[]; want: TradeItem[] }
   | { t: 'trade_respond'; id: number; accept: boolean }
   | { t: 'craft'; recipe: string; seq: number }
@@ -55,6 +59,10 @@ export type ServerMessage =
   | { t: 'look'; id: string; suit: string; look: { primary: number; accent: number; helmet: number } }
   /** Server-side exosuit state for the receiving player. */
   | { t: 'exo'; energy: number; shield: number; overshield: number; veil: number }
+  /** Batched block changes (structures stamped by operations). */
+  | { t: 'blocks'; list: [number, number, number, number][] }
+  /** Squad operation state for the HUD (null = none). */
+  | { t: 'op'; op: SquadOpView | null }
   /** Account progression snapshot (XP, rank, ability ranks, weapon levels, credits). */
   | { t: 'progress'; progression: unknown; credits: number; gained?: { xp: number; credits: number; ranks: number } }
   | { t: 'trade_offer'; id: number; from: { id: string; name: string }; give: TradeItem[]; want: TradeItem[] }
@@ -71,5 +79,10 @@ export type ServerMessage =
 
 export type InventorySnapshot = ({ item: string; count: number } | null)[];
 export interface TradeItem { item: string; count: number }
+export interface SquadOpView {
+  type: string; difficulty: number; status: string; text: string; owner: string;
+  waypoint: Vec3 | null; captive: Vec3 | null; captiveFreed: boolean; bossId: number | null;
+  bossHp: [number, number] | null;
+}
 
 export const PROTOCOL_VERSION = 4;

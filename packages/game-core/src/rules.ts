@@ -34,6 +34,10 @@ export function dropsFor(block: number, x: number, y: number, z: number): { item
   if (def.drop === null) return [];
   if (block === Block.Grass && hash3(x * 31 + z, x, y, z) < 0.15) return [{ item: 'dirt', count: 1 }, { item: 'seeds', count: 1 }];
   if (block === Block.Leaves) return hash3(7, x, y, z) < 0.1 ? [{ item: 'stick', count: 1 }] : [];
+  if (block === Block.SupplyCrate) {
+    const r = hash3(11, x, y, z);
+    return [{ item: 'energy_cell', count: 2 }, { item: 'plasteel', count: 1 + (r < 0.5 ? 1 : 0) }, ...(r < 0.35 ? [{ item: 'neuro_core', count: 1 }] : []), ...(r < 0.08 ? [{ item: 'rift_shard', count: 1 }] : [])];
+  }
   if (block === Block.Wheat) return [{ item: 'wheat', count: 1 }, { item: 'seeds', count: 1 + (hash3(3, x, y, z) < 0.5 ? 1 : 0) }];
   const item = def.drop ?? itemIdForBlock(block);
   return item ? [{ item, count: 1 }] : [];

@@ -59,6 +59,7 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
       if (a === 'inventory') setOverlay((o) => (o === 'inventory' ? 'none' : 'inventory'));
       if (a === 'pause') setOverlay((o) => (o === 'none' ? 'pause' : 'none'));
       if (a === 'pause-open') setOverlay((o) => (o === 'none' ? 'pause' : o));
+      if (a === 'close') setOverlay((o) => (o === 'pause' ? 'none' : o === 'settings' || o === 'help' ? 'pause' : 'none'));
       if (a === 'chat' && session.kind === 'multi') setOverlay('chat');
       if (a === 'help') setOverlay('help');
       if (a === 'npc') setOverlay('npc');
@@ -121,7 +122,16 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
             </div>
           )}
           {!hud.loading && <Hud hud={hud} game={game} settings={settings} />}
-          {!hud.loading && touch && overlay === 'none' && !hud.dead && (
+          {hud.cinematic && (
+            <div className="cinematic" onPointerDown={() => game.skipCinematic()} role="dialog" aria-label={`${hud.cinematic.title} — tap to skip`}>
+              <div className="lbox top" /><div className="lbox bottom" />
+              <div className="title-card" style={{ opacity: Math.min(1, hud.cinematic.k * 3) }}>
+                <h2>{hud.cinematic.title}</h2><p>{hud.cinematic.subtitle}</p>
+              </div>
+              <span className="skip">Tap / click to skip</span>
+            </div>
+          )}
+          {!hud.loading && touch && overlay === 'none' && !hud.dead && !hud.cinematic && (
             <TouchControls online={session.kind === 'multi'} piloting={!!hud.piloting} game={game} mode={hud.mode} sensitivity={settings.sensitivity} onInventory={() => setOverlay('inventory')} onPause={() => setOverlay('pause')} />
           )}
           {!hud.loading && !touch && overlay === 'none' && !hud.dead && document.pointerLockElement !== canvasRef.current && (
@@ -161,7 +171,7 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
                 <button className="btn primary big" onClick={resume}>Resume</button>
                 <button className="btn" onClick={() => setOverlay('settings')}>Settings</button>
                 <button className="btn" onClick={() => setOverlay('suitbay')}>Suit Bay</button>
-                {session.kind === 'single' && <button className="btn" onClick={() => setOverlay('ops')}>Operations</button>}
+                <button className="btn" onClick={() => setOverlay('ops')}>Operations{session.kind === 'multi' ? ' (squad)' : ''}</button>
                 {session.kind === 'multi' && <button className="btn" onClick={() => setOverlay('trade')}>Trade with players</button>}
                 <button className="btn" onClick={() => setOverlay('help')}>How to play</button>
                 <button className="btn" onClick={quit}>{session.kind === 'single' ? 'Save & quit to menu' : 'Leave server'}</button>

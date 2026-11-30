@@ -123,3 +123,51 @@ describe('alien flora', () => {
     expect(count('glacius', [Block.Ice])).toBeGreaterThan(0);
   });
 });
+
+import { buildCitadel, buildResearchComplex } from './structures.js';
+import { CreatureSim } from './creatures.js';
+describe('massive structures, labs, sieges, boss intros', () => {
+  const world = () => { const w = new World(8, 'verdania'); for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) w.ensureChunk(x, z); return w; };
+  it('citadel: three tiers, ~45 tall, three power cores, enterable gate', () => {
+    const w = world();
+    const c = buildCitadel(w, 0, 0);
+    expect(c.cores.length).toBe(3);
+    for (const p of c.cores) expect(w.getBlock(p.x, p.y, p.z)).toBe(Block.PowerCore);
+    let top = 0;
+    for (let y = c.center.y; y < 96; y++) if (w.getBlock(0, y, 0) !== Block.Air) top = y;
+    expect(top - c.center.y).toBeGreaterThan(35);
+    expect(w.getBlock(0, c.center.y + 1, 20)).toBe(Block.Air); // gate
+    expect(w.getBlock(-20, c.center.y + 1, 0)).toBe(Block.DarkAlloy);
+  });
+  it('research complex: corridor, doors, crates, holding cell with interior lights', () => {
+    const w = world();
+    const r = buildResearchComplex(w, 0, 0);
+    expect(w.getBlock(-11, r.captive.y + 1, 0)).toBe(Block.Air); // west entrance
+    expect(w.getBlock(0, r.captive.y + 1, 0)).toBe(Block.Air); // corridor is walkable
+    expect(r.crates.every((c) => w.getBlock(c.x, c.y, c.z) === Block.SupplyCrate)).toBe(true);
+    let lamps = 0;
+    for (let x = -10; x <= 10; x++) for (let z = -7; z <= 7; z++) if (w.getBlock(x, r.captive.y + 5, z) === Block.Lamp) lamps++;
+    expect(lamps).toBeGreaterThan(5);
+  });
+  it('siege: the op succeeds only when every core is destroyed', () => {
+    const s = planOperation('assault', 3, P0, rng());
+    activateOperation(s);
+    s.cores = [{ x: 1, y: 1, z: 1, done: false }, { x: 2, y: 2, z: 2, done: false }];
+    const broken = new Set<string>();
+    const tick = () => tickOperation(s, 0.1, { player: P0, alive: true, coreDestroyed: (c) => broken.has(`${c.x}`) }, rng());
+    tick(); expect(s.status).toBe('active');
+    broken.add('1'); tick(); expect(s.status).toBe('active');
+    expect(opObjective(s).waypoint).toMatchObject({ x: 2 });
+    broken.add('2'); tick(); expect(s.status).toBe('success');
+  });
+  it('a boss in its intro stands still', () => {
+    const w = world();
+    const sim = new CreatureSim(w, 'verdania', 0, rng());
+    const y = w.surfaceY(10, 0);
+    const b = sim.spawnAt('warden', 10.5, y, 0.5);
+    b.introT = 1; b.ai = 'chase';
+    const x0 = b.body.x;
+    for (let i = 0; i < 10; i++) sim.update(0.05, [{ id: 'p', x: 0.5, y, z: 0.5, alive: true }], true, false);
+    expect(b.body.x).toBeCloseTo(x0, 1);
+  });
+});

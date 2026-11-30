@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   Block, PLANETS, PLAYER, RECIPES, blockDef, itemDef, itemForBlock,
-  type InventorySnapshot, type PlayerState, type ServerMessage, type TradeItem,
+  type InventorySnapshot, type PlayerState, type ServerMessage, type TradeItem, type SquadOpView,
 } from '@galactic/shared';
 import {
   CREATURE_KINDS, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
@@ -10,7 +10,7 @@ import {
   ABILITIES, SUITS, XP_REWARDS, absorbDamage, addXp, blinkTarget, castAbility, damageMultiplier, mantleTarget, newCombatState,
   newParkour, newProgression, rankUpAbility, rareDrop, sideWall, suitLook, tickCombat, unlockSuit, upgradeWeapon, wallAhead,
   weaponBonus, type CombatState, type ParkourState, type Progression, type SuitId, type AbilityId,
-  OP_INFO, activateOperation, buildArena, buildBeacon, buildFortress, buildLab, buildReactor, freeCaptive, garrison, opObjective,
+  OP_INFO, activateOperation, buildArena, buildBeacon, buildCitadel, buildFortress, buildResearchComplex, buildReactor, freeCaptive, garrison, opObjective,
   opReactorHit, opReward, planOperation, tickOperation, type OpState, type OpType, type CreatureKind, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
 } from '@galactic/game-core';
 import { ChunkManager } from './chunks';
@@ -24,7 +24,7 @@ import { SHIP, buildShipMesh } from './ship';
 import { Vfx } from './vfx';
 import { buildViewModel, disposeViewModel } from './viewmodel';
 import { WORLD_HEIGHT, type PlanetId } from '@galactic/shared';
-import { InputState, attachKeyboardMouse } from './input';
+import { GamepadInput, InputState, attachKeyboardMouse } from './input';
 import { DynamicResolution, PRESETS, type QualityPreset } from './quality';
 import type { NetClient } from './net';
 
@@ -73,7 +73,9 @@ export interface Hud {
   chat: ChatLine[];
   underwater: boolean;
   piloting: { speed: number; altitude: number } | null;
-  op: { name: string; icon: string; text: string; status: string; distance: number | null; marker: { x: number; y: number; edge: boolean } | null } | null;
+  op: { name: string; icon: string; text: string; status: string; distance: number | null; marker: { x: number; y: number; edge: boolean } | null; owner?: string } | null;
+  cinematic: { title: string; subtitle: string; k: number } | null;
+  boss: { name: string; hp: number; max: number } | null;
   exo: {
     suit: SuitId; energy: number; maxEnergy: number; shield: number; maxShield: number; overshield: number; veiled: boolean;
     abilities: { id: AbilityId; name: string; cooldown: number; maxCooldown: number; cost: number; rank: number }[];
@@ -102,6 +104,7 @@ const tmpV2 = new THREE.Vector3();
 
 export class Game {
   readonly input = new InputState();
+  readonly gamepad = new GamepadInput();
   readonly audio = new AudioFx();
   readonly world: World;
   readonly inventory = new Inventory();
@@ -152,6 +155,12 @@ export class Game {
   private opPrevAlive = 0;
   private opCaptive: { avatar: Avatar; body: Body } | null = null;
   private opEndT = 0;
+  /** Multiplayer: squad operation state from the server. */
+  mpOp: SquadOpView | null = null;
+  /** Cinematic boss intro (letterbox + orbiting camera + title card). */
+  private cinematic: { t: number; dur: number; target: () => THREE.Vector3 | null; title: string; subtitle: string } | null = null;
+  private bossSeen = new Set<number>();
+  private bossMax = 0;
   private dynRes: DynamicResolution;
   private listeners = new Set<() => void>();
   private detachInput: () => void;
@@ -301,7 +310,7 @@ export class Game {
       selected: this.inventory.selected, camera: 'first', flying: false, fps: 0, renderScale: 1, pos: [0, 0, 0], target: null,
       breakProgress: 0, toasts: [], dead: false, nearStation: false, timeLabel: '', weather: 'Clear',
       stats: { chunks: 0, triangles: 0, drawCalls: 0, lodTiles: 0 }, online: opts.net ? { status: 'connected', players: this.remotes.size + 1 } : null,
-      chat: [], underwater: false, piloting: null, op: null, exo: null as unknown as Hud['exo'], players: [], tradeOffers: [],
+      chat: [], underwater: false, piloting: null, op: null, cinematic: null, boss: null, exo: null as unknown as Hud['exo'], players: [], tradeOffers: [],
     };
     this.hud.exo = this.exoHud();
 
@@ -358,6 +367,7 @@ export class Game {
     this.npc?.avatar.dispose();
     this.vfx.dispose();
     this.opCaptive?.avatar.dispose();
+    this.mpCaptive?.dispose();
     this.ship?.group.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
     for (const r of this.remotes.values()) r.avatar.dispose();
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
@@ -675,6 +685,19 @@ export class Game {
           this.scene.add(r.avatar.root);
           break;
         }
+        case 'op': {
+          const prevStatus = this.mpOp?.status;
+          this.mpOp = m.op;
+          if (m.op && m.op.status === 'success' && prevStatus !== 'success') this.audio.play('quest');
+          this.emit();
+          break;
+        }
+        case 'blocks':
+          for (const [x, y, z, id] of m.list) {
+            if (this.world.getBlock(x, y, z) === -1) this.applyRemoteEditToEdits(x, y, z, id);
+            else this.world.setBlock(x, y, z, id);
+          }
+          break;
         case 'progress': {
           const local = this.progression;
           const srv = m.progression as Progression;
@@ -753,6 +776,12 @@ export class Game {
   }
 
   private frame(dt: number) {
+    this.gamepad.poll(dt, this.input, (a) => {
+      if (a === 'gamepad-connected') { this.toast('Controller connected — Start: pause · Back: Suit Bay · see How to play', 'good'); return; }
+      if (a === 'pause' || a === 'close') { this.uiAction?.(a === 'pause' && this.uiOpen ? 'close' : a); return; }
+      if (this.cinematic) { this.skipCinematic(); return; }
+      this.action(a);
+    }, { uiOpen: this.uiOpen || this.paused || this.hud.dead, flying: this.flying || this.piloting, sensitivity: this.opts.settings.sensitivity });
     const ready = this.chunks.isReadyAround(this.body.x, this.body.z);
     if (this.hud.loading) {
       this.chunks.update(this.body.x, this.body.z, 8);
@@ -771,7 +800,8 @@ export class Game {
       return;
     }
 
-    const playing = !this.paused && !this.hud.dead;
+    const playing = !this.paused && !this.hud.dead && !this.cinematic;
+    if (this.cinematic && (this.input.take('attack') || this.input.take('use') || this.input.take('jump'))) this.skipCinematic();
     if (playing) {
       this.playTime += dt * 1000;
       this.updateLook();
@@ -784,6 +814,8 @@ export class Game {
       this.vfx.update(dt);
       this.updateCreatures(dt);
       this.tickOps(dt);
+      this.checkBossIntro();
+      this.updateMpCaptive(dt);
       this.updateNpc(dt);
       this.syncShipMesh(dt);
       this.updateTracers(dt);
@@ -895,7 +927,7 @@ export class Game {
       const a = Math.random() * Math.PI * 2;
       const x = Math.floor(this.npc.pos.x + Math.cos(a) * 24), z = Math.floor(this.npc.pos.z + Math.sin(a) * 24);
       const y = this.world.surfaceY(x, z);
-      if (y > 0) { const b = this.creatureSim.spawnAt('warden', x + 0.5, y + 0.1, z + 0.5); b.ai = 'chase'; b.target = 'me'; b.lastSeen = { x: this.body.x, z: this.body.z }; }
+      if (y > 0) { const b = this.creatureSim.spawnAt('warden', x + 0.5, y + 0.1, z + 0.5); b.ai = 'chase'; b.target = 'me'; b.lastSeen = { x: this.body.x, z: this.body.z }; b.introT = 3.2; this.bossMax = b.health; }
       this.toast('The ground trembles… the Crystal Warden approaches!', 'warn');
     }
     this.emit();
@@ -1297,7 +1329,7 @@ export class Game {
   // ───────────────────────── operations ─────────────────────────
 
   startOperation(type: OpType, difficulty: 1 | 2 | 3) {
-    if (this.opts.net) { this.toast('Operations are single-player for now', 'warn'); return; }
+    if (this.opts.net) { this.opts.net.client.send({ t: 'op_start', type, difficulty }); return; }
     if (this.op && this.op.status !== 'success' && this.op.status !== 'failed') { this.toast('Finish or abandon your current operation first', 'warn'); return; }
     if (this.isStation) { this.toast('Operations take place on planets', 'warn'); return; }
     this.clearOperation();
@@ -1308,6 +1340,7 @@ export class Game {
   }
 
   abandonOperation() {
+    if (this.opts.net) { this.opts.net.client.send({ t: 'op_abandon' }); return; }
     if (!this.op) return;
     this.toast('Operation abandoned', 'warn');
     this.clearOperation();
@@ -1316,7 +1349,9 @@ export class Game {
 
   private clearOperation() {
     if (this.creatureSim) {
-      for (const c of this.creatureSim.list) c.ops = false; // leftovers become normal wildlife/enemies
+      // Bosses leave with the operation; other leftovers become normal enemies.
+      for (let i = this.creatureSim.list.length - 1; i >= 0; i--) if (this.creatureSim.list[i].ops && this.creatureSim.list[i].kind === 'warden') this.creatureSim.list.splice(i, 1);
+      for (const c of this.creatureSim.list) c.ops = false;
       this.creatureSim.objective = null;
       this.creatureSim.natural = true;
     }
@@ -1342,7 +1377,7 @@ export class Game {
       const c = this.creatureSim.spawnAt(kind, x + 0.5, y + (kind === 'drone' ? 4 : 0.05), z + 0.5);
       c.ops = true;
       c.ai = 'chase'; c.target = 'me'; c.lastSeen = { x: this.body.x, z: this.body.z };
-      if (kind === 'warden' && this.op) { c.health *= 0.7 + 0.3 * this.op.difficulty; }
+      if (kind === 'warden' && this.op) { c.health *= 0.7 + 0.3 * this.op.difficulty; c.introT = 3.2; this.bossMax = c.health; }
       this.opPrevAlive++;
     }
   }
@@ -1357,11 +1392,14 @@ export class Game {
       return;
     }
     // Build the site once its chunks are loaded and the player is close.
-    if (s.status === 'travel' && s.type !== 'exploration' && Math.hypot(me.x - s.site.x, me.z - s.site.z) < 60 && this.areaLoaded(s.site.x, s.site.z, 12)) {
+    if (s.status === 'travel' && s.type !== 'exploration' && Math.hypot(me.x - s.site.x, me.z - s.site.z) < 60 && this.areaLoaded(s.site.x, s.site.z, s.type === 'assault' && s.difficulty === 3 ? 24 : 12)) {
       const g = garrison(s, Math.random);
-      if (s.type === 'assault') { const f = buildFortress(this.world, s.site.x, s.site.z); s.site.y = f.center.y; this.spawnOps(g, s.site, 6); }
+      if (s.type === 'assault') {
+        if (s.difficulty === 3) { const c = buildCitadel(this.world, s.site.x, s.site.z); s.site.y = c.center.y; s.cores = c.cores.map((p) => ({ ...p, done: false })); this.spawnOps(g, s.site, 14); }
+        else { const f = buildFortress(this.world, s.site.x, s.site.z); s.site.y = f.center.y; this.spawnOps(g, s.site, 6); }
+      }
       if (s.type === 'rescue') {
-        const lab = buildLab(this.world, s.site.x, s.site.z);
+        const lab = buildResearchComplex(this.world, s.site.x, s.site.z);
         s.site.y = lab.captive.y;
         const avatar = new Avatar(0xf0f0f0, 0x40e0a0, { helmet: 1, suit: 'aegis' });
         avatar.root.add(makeNameTag('Dr. Imra Sol'));
@@ -1406,7 +1444,7 @@ export class Game {
         this.opCaptive.avatar.animate(dt, sp, 0, false);
       } else this.opCaptive.avatar.animate(dt, 0, 0, false);
     }
-    const out = tickOperation(s, dt, { player: me, alive: !this.hud.dead }, Math.random);
+    const out = tickOperation(s, dt, { player: me, alive: !this.hud.dead, coreDestroyed: (c) => this.world.getBlock(c.x, c.y, c.z) !== Block.PowerCore }, Math.random);
     const status = (): OpState['status'] => s.status;
     if (out.spawnWave) {
       const a = Math.random() * Math.PI * 2;
@@ -1430,6 +1468,13 @@ export class Game {
 
   /** Called from interaction: free the rescue captive when the player uses them. */
   private captiveRay(origin: THREE.Vector3, dir: THREE.Vector3): boolean {
+    if (this.opts.net) {
+      const c = this.mpOp?.captive;
+      if (!c || this.mpOp!.captiveFreed) return false;
+      const box = new THREE.Box3(new THREE.Vector3(c.x - 0.5, c.y, c.z - 0.5), new THREE.Vector3(c.x + 0.5, c.y + 1.9, c.z + 0.5));
+      const hit = new THREE.Ray(origin, dir).intersectBox(box, new THREE.Vector3());
+      return !!hit && hit.distanceTo(origin) < 4.5;
+    }
     if (!this.opCaptive || !this.op || this.op.captiveFreed) return false;
     const b = this.opCaptive.body;
     const box = new THREE.Box3(new THREE.Vector3(b.x - 0.5, b.y, b.z - 0.5), new THREE.Vector3(b.x + 0.5, b.y + 1.9, b.z + 0.5));
@@ -1438,14 +1483,24 @@ export class Game {
   }
 
   private opHud(): Hud['op'] {
-    const s = this.op;
-    if (!s) return null;
-    const info = OP_INFO[s.type];
-    const obj = opObjective(s);
-    const text = s.status === 'success' ? 'Operation complete!' : s.status === 'failed' ? `Failed: ${s.failReason}` : obj.text;
+    let info: (typeof OP_INFO)[OpType], text: string, status: string, waypoint: { x: number; y: number; z: number } | null;
+    let owner: string | undefined;
+    if (this.opts.net) {
+      const m = this.mpOp;
+      if (!m || !OP_INFO[m.type as OpType]) return null;
+      info = OP_INFO[m.type as OpType]; text = m.text; status = m.status; waypoint = m.waypoint; owner = m.owner;
+    } else {
+      const s = this.op;
+      if (!s) return null;
+      info = OP_INFO[s.type];
+      const obj = opObjective(s);
+      text = s.status === 'success' ? 'Operation complete!' : s.status === 'failed' ? `Failed: ${s.failReason}` : obj.text;
+      status = s.status; waypoint = obj.waypoint;
+    }
+    const obj = { waypoint };
     let marker: { x: number; y: number; edge: boolean } | null = null;
     let distance: number | null = null;
-    if (obj.waypoint && s.status !== 'success' && s.status !== 'failed') {
+    if (obj.waypoint && status !== 'success' && status !== 'failed') {
       const w = obj.waypoint;
       const wy = w.y > 0 ? w.y + 2.5 : this.body.y + 2;
       distance = Math.round(Math.hypot(w.x - this.body.x, w.z - this.body.z));
@@ -1456,10 +1511,58 @@ export class Game {
       if (edge) { const m = Math.max(Math.abs(x) / 0.92, Math.abs(y) / 0.85, 1); x /= m; y /= m; if (behind) y = -0.85; }
       marker = { x: (x + 1) / 2, y: (1 - y) / 2, edge };
     }
-    return { name: info.name, icon: info.icon, text, status: s.status, distance, marker };
+    return { name: info.name + (owner ? ` · squad (launched by ${owner})` : ''), icon: info.icon, text, status, distance, marker };
+  }
+
+  private mpCaptive: Avatar | null = null;
+  private updateMpCaptive(dt: number) {
+    const c = this.opts.net ? this.mpOp?.captive : null;
+    if (!c) { if (this.mpCaptive) { this.scene.remove(this.mpCaptive.root); this.mpCaptive.dispose(); this.mpCaptive = null; } return; }
+    if (!this.mpCaptive) {
+      this.mpCaptive = new Avatar(0xf0f0f0, 0x40e0a0, { helmet: 1, suit: 'aegis' });
+      this.mpCaptive.root.add(makeNameTag('Dr. Imra Sol'));
+      this.mpCaptive.root.position.set(c.x, c.y, c.z);
+      this.scene.add(this.mpCaptive.root);
+    }
+    const r = this.mpCaptive.root, before = r.position.clone();
+    r.position.lerp(new THREE.Vector3(c.x, c.y, c.z), Math.min(1, dt * 6));
+    this.mpCaptive.animate(dt, before.distanceTo(r.position) / Math.max(dt, 1e-3), 0, false);
+  }
+
+  private bossHud(): Hud['boss'] {
+    if (this.opts.net) {
+      const hp = this.mpOp?.bossHp;
+      return hp ? { name: 'Crystal Warden', hp: hp[0], max: Math.max(1, hp[1]) } : null;
+    }
+    const b = this.creatureSim?.list.find((c) => c.kind === 'warden' && Math.hypot(c.body.x - this.body.x, c.body.z - this.body.z) < 60);
+    if (!b) return null;
+    return { name: 'Crystal Warden', hp: Math.max(0, Math.round(b.health)), max: Math.max(1, Math.round(this.bossMax || b.health)) };
+  }
+
+  /** Watch for newly appeared bosses and play their intro once. */
+  private checkBossIntro() {
+    const bosses = this.creatures.states.filter((s) => s.kind === 'warden');
+    for (const b of bosses) {
+      if (this.bossSeen.has(b.id)) continue;
+      this.bossSeen.add(b.id);
+      const d = Math.hypot(b.x - this.body.x, b.z - this.body.z);
+      if (d > 70) continue;
+      this.cinematic = {
+        t: 0, dur: 3.2, title: 'CRYSTAL WARDEN', subtitle: 'Guardian of the Ember Vault',
+        target: () => { const s = this.creatures.states.find((x) => x.id === b.id); return s ? new THREE.Vector3(s.x, s.y, s.z) : null; },
+      };
+      this.audio.play('boss');
+      this.input.reset();
+      this.emit();
+    }
+  }
+
+  skipCinematic() {
+    if (this.cinematic) { this.cinematic.t = this.cinematic.dur; }
   }
 
   private updateCreatures(dt: number) {
+    if (this.cinematic && this.creatureSim) { this.creatures.update(dt, true); return; } // the world holds its breath
     if (this.creatureSim) {
       const attacks = this.creatureSim.update(dt, [{ id: 'me', x: this.body.x, y: this.body.y, z: this.body.z, alive: !this.hud.dead && !this.paused, hidden: this.combat.veilT > 0 }], this.sky.isNight, this.mode === 'creative');
       for (const a of attacks) {
@@ -1681,6 +1784,7 @@ export class Game {
     }
     if (this.captiveRay(origin, dir)) {
       this.hudTarget = 'Dr. Imra Sol — use/place to free';
+      if ((this.input.take('use') || attackPressed) && this.opts.net) { this.opts.net.client.send({ t: 'op_interact' }); return; }
       if (this.input.take('use') || attackPressed) { freeCaptive(this.op!); this.toast('Scientist freed! Escort her to the extraction point', 'good'); this.audio.play('quest'); }
       return;
     }
@@ -1949,6 +2053,30 @@ export class Game {
       this.held.position.set(0.36, -0.32 + bob - swing * 0.3, -0.55 - swing * 0.2);
       this.held.rotation.set(-swing * 1.5, weapon ? 0.15 : 0.6, 0);
     }
+    if (this.cinematic) {
+      const c = this.cinematic;
+      c.t += dt;
+      const target = c.target();
+      if (!target || c.t >= c.dur) { this.cinematic = null; this.emit(); }
+      else {
+        // Slow orbit around the boss, rising, looking at its head.
+        const k = c.t / c.dur;
+        const ang = this.yaw + Math.PI + (k - 0.5) * 1.6;
+        let dist = 11 - k * 3;
+        // Keep the camera out of walls/pylons: pull in along the ray from the boss's head.
+        const head = new THREE.Vector3(target.x, target.y + 2.2, target.z);
+        const dirC = new THREE.Vector3(Math.sin(ang) * dist, 0.3 + k * 2, Math.cos(ang) * dist).normalize();
+        const hit = raycastVoxels(head.x, head.y, head.z, dirC.x, dirC.y, dirC.z, dist, (x, y, z) => this.world.getBlock(x, y, z), (id) => blockDef(id).solid);
+        if (hit) dist = Math.max(2.5, hit.distance - 0.6);
+        this.camera.position.copy(head).addScaledVector(dirC, dist);
+        this.camera.lookAt(target.x, target.y + 2, target.z);
+        this.held.visible = false;
+        this.avatar.root.visible = true;
+        this.hud.cinematic = { title: c.title, subtitle: c.subtitle, k };
+        return;
+      }
+    }
+    if (this.hud.cinematic) { this.hud.cinematic = null; this.emit(); }
     // Wall-run camera tilt and impact shake.
     if (this.parkour.wallSide !== 0 && !this.piloting) this.camera.rotateZ(-this.parkour.wallSide * 0.12);
     if (this.shake > 0) { this.camera.rotateZ((Math.random() - 0.5) * this.shake * 0.15); this.camera.rotateX((Math.random() - 0.5) * this.shake * 0.1); this.shake = Math.max(0, this.shake - dt); }
@@ -1990,6 +2118,7 @@ export class Game {
       weather: this.weather?.raining ? (PLANETS[this.world.planet].id === 'glacius' ? 'Snow' : 'Rain') : 'Clear',
       exo: this.exoHud(),
       op: this.opHud(),
+      boss: this.bossHud(),
       piloting: this.piloting && this.ship ? { speed: Math.round(Math.hypot(this.ship.body.vx, this.ship.body.vy, this.ship.body.vz)), altitude: Math.round(this.ship.body.y) } : null,
       players: [...this.remotes.entries()].map(([id, r]) => ({ id, name: r.name })),
       stats: { chunks: st.chunks, triangles: st.triangles, drawCalls: this.renderer.info.render.calls, lodTiles: this.lod.tileCount },

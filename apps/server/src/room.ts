@@ -10,6 +10,7 @@ import {
   XP_REWARDS, addXp, newProgression, rankUpAbility, rareDrop, upgradeWeapon, weaponBonus, type AbilityId,
 } from '@galactic/game-core';
 import type { PlayerRecord, Profile } from './store.js';
+import { SquadOps } from './squadops.js';
 
 export interface Connection {
   send(msg: ServerMessage): void;
@@ -87,6 +88,7 @@ export class Room {
   time = 0.3;
   playTime = 0;
   private creatureT = 0;
+  readonly ops: SquadOps = new SquadOps(this);
   private trades = new Map<number, { id: number; from: string; to: string; give: TradeItem[]; want: TradeItem[]; expires: number }>();
   private nextTrade = 1;
   private envT = 0;
@@ -169,6 +171,7 @@ export class Room {
     });
     conn.send({ t: 'vitals', health: p.vitals.health, hunger: p.vitals.hunger, dead: false });
     this.sendProgress(p);
+    if (this.ops.op) conn.send({ t: 'op', op: this.ops.view() });
     this.broadcast({ t: 'player_join', player: publicState(p) }, p.id);
     for (const o of this.players.values()) if (o.id !== p.id) conn.send({ t: 'look', id: o.id, suit: o.combat.suit, look: o.look });
     this.broadcast({ t: 'chat', from: 'server', text: `${name} joined` });
@@ -199,6 +202,13 @@ export class Room {
       case 'attack': return this.handleAttack(p, msg);
       case 'loadout': return this.handleLoadout(p, msg);
       case 'ability': return this.handleAbility(p, msg);
+      case 'op_start': {
+        const err = this.ops.start(p.id, String(msg.type), Number(msg.difficulty));
+        if (err) p.conn.send({ t: 'chat', from: 'server', text: err });
+        return;
+      }
+      case 'op_abandon': return this.ops.abandon(p.id);
+      case 'op_interact': return this.ops.interact(p.id);
       case 'rank_ability': {
         const err = rankUpAbility(p.profile.progression, msg.ability as AbilityId);
         if (err || !ABILITIES[msg.ability as AbilityId]) p.conn.send({ t: 'chat', from: 'server', text: err ?? 'Unknown ability' });
@@ -569,6 +579,7 @@ export class Room {
       if (p.vitals.health <= 0) { p.dead = true; this.broadcast({ t: 'chat', from: 'server', text: `${p.name} was knocked out` }); }
       this.sendVitals(p);
     }
+    this.ops.tick(dt);
     this.creatureT += dt;
     if (this.creatureT >= 0.1) {
       this.creatureT = 0;

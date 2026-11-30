@@ -40,6 +40,16 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
             <dt>Ability buttons</dt><dd>Tap the three icons above the hotbar</dd>
             <dt>⤵</dt><dd>Slide · jump in the air to double-jump</dd>
           </dl>
+          <h3>Controller</h3>
+          <dl>
+            <dt>Left / right stick</dt><dd>Move / look · click left stick to toggle sprint</dd>
+            <dt>A · B</dt><dd>Jump · slide (descend when flying, close menus)</dd>
+            <dt>X · Y · RB</dt><dd>Abilities 1–3</dd>
+            <dt>RT · LT</dt><dd>Attack / mine · use / place</dd>
+            <dt>LB, D-pad ←/→</dt><dd>Hotbar</dd>
+            <dt>D-pad ↑ / ↓</dt><dd>Inventory / camera</dd>
+            <dt>Start · Back</dt><dd>Pause · Suit Bay</dd>
+          </dl>
           <h3>Survival tips</h3>
           <ul>
             <li>Punch trees for logs → craft planks → a Fabricator.</li>

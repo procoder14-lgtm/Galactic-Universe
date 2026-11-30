@@ -99,3 +99,67 @@ export function attachKeyboardMouse(canvas: HTMLCanvasElement, input: InputState
     document.removeEventListener('pointerlockchange', lockChange);
   };
 }
+
+/**
+ * Gamepad support (standard mapping — Xbox, PlayStation, MFi controllers; supported by Safari on iPadOS).
+ * Polled once per frame. Layout:
+ *   Left stick move (click = sprint toggle) · Right stick look · A jump · B slide (descend while flying; closes menus)
+ *   X / Y / RB abilities 1–3 · RT attack/mine · LT use/place · LB or D-pad ←/→ hotbar · D-pad ↑ inventory · D-pad ↓ camera
+ *   Start pause · Back/Select Suit Bay
+ */
+export class GamepadInput {
+  private prev: boolean[] = [];
+  connected = false;
+  private usedSticks = false;
+
+  poll(dt: number, input: InputState, onAction: (a: string) => void, opts: { uiOpen: boolean; flying: boolean; sensitivity: number }) {
+    const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
+    const pad = [...pads].find((p) => p && p.connected && p.mapping === 'standard') ?? [...pads].find((p) => p && p.connected);
+    if (!pad) {
+      if (this.connected) { this.connected = false; this.release(input); }
+      return;
+    }
+    if (!this.connected) { this.connected = true; onAction('gamepad-connected'); }
+    const b = pad.buttons.map((x) => x.pressed || x.value > 0.5);
+    const down = (i: number) => !!b[i] && !this.prev[i];
+    const ax = (i: number) => { const v = pad.axes[i] ?? 0; return Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85; };
+
+    if (down(9)) onAction('pause');
+    if (opts.uiOpen) {
+      if (down(1)) onAction('close');
+      this.prev = b;
+      this.release(input);
+      return;
+    }
+    const lx = ax(0), ly = ax(1), rx = ax(2), ry = ax(3);
+    if (lx || ly || this.usedSticks) { input.joy.x = lx; input.joy.y = -ly; this.usedSticks = !!(lx || ly); }
+    // Right stick: rate-based look with a gentle response curve for precision.
+    const curve = (v: number) => Math.sign(v) * v * v;
+    input.lookDX += curve(rx) * 900 * opts.sensitivity * dt;
+    input.lookDY += curve(ry) * 650 * opts.sensitivity * dt;
+
+    input.jumpHeld = !!b[0];
+    if (down(0)) input.pressed.add('jump');
+    if (opts.flying) input.descend = !!b[1];
+    else if (down(1)) input.pressed.add('slide');
+    if (down(2)) onAction('ability0');
+    if (down(3)) onAction('ability1');
+    if (down(5)) onAction('ability2');
+    if (down(7)) input.pressed.add('attack');
+    input.mining = !!b[7];
+    if (down(6)) input.pressed.add('use');
+    input.placing = !!b[6];
+    if (down(4) || down(14)) input.wheel -= 1;
+    if (down(15)) input.wheel += 1;
+    if (down(12)) onAction('inventory');
+    if (down(13)) onAction('camera');
+    if (down(8)) onAction('suitbay');
+    if (down(10)) input.sprintToggle = !input.sprintToggle;
+    this.prev = b;
+  }
+
+  private release(input: InputState) {
+    if (this.usedSticks) { input.joy.x = input.joy.y = 0; this.usedSticks = false; }
+    input.jumpHeld = false; input.mining = false; input.placing = false; input.descend = false;
+  }
+}

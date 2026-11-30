@@ -38,6 +38,8 @@ export interface OpState {
   captiveFreed: boolean;
   beacons: (P & { done: boolean })[];
   bossDown: boolean;
+  /** Citadel siege (elite assault): power cores to destroy. */
+  cores?: (P & { done: boolean })[];
   failReason?: string;
 }
 
@@ -96,7 +98,7 @@ export function garrison(state: OpState, rng: () => number): CreatureKind[] {
   }
 }
 
-export interface OpTickInput { player: P; alive: boolean }
+export interface OpTickInput { player: P; alive: boolean; coreDestroyed?: (p: P) => boolean }
 export interface OpTickOutput { spawnWave?: CreatureKind[]; message?: string }
 
 const near = (a: P, b: P, r: number) => Math.hypot(a.x - b.x, a.z - b.z) <= r;
@@ -114,7 +116,15 @@ export function tickOperation(s: OpState, dt: number, input: OpTickInput, rng: (
   const out: OpTickOutput = {};
   switch (s.type) {
     case 'assault':
-      if (s.killed >= s.target && s.alive === 0) s.status = 'success';
+      if (s.cores?.length) {
+        for (const c of s.cores) if (!c.done && input.coreDestroyed?.(c)) { c.done = true; out.message = `Power core destroyed (${s.cores.filter((x) => x.done).length}/${s.cores.length})`; }
+        if (s.cores.every((c) => c.done)) s.status = 'success';
+        else {
+          // The citadel keeps sending reinforcements while its cores stand.
+          s.waveT -= dt;
+          if (s.waveT <= 0) { s.wave++; s.waveT = 25; out.spawnWave = waveComposition(s.wave + 1, s.difficulty, rng); }
+        }
+      } else if (s.killed >= s.target && s.alive === 0) s.status = 'success';
       break;
     case 'boss':
       if (s.bossDown) s.status = 'success';
@@ -182,7 +192,13 @@ export function opObjective(s: OpState): { text: string; waypoint: P | null } {
   const info = OP_INFO[s.type];
   if (s.status === 'travel') return { text: `Travel to the ${info.name.toLowerCase()} site`, waypoint: s.site };
   switch (s.type) {
-    case 'assault': return { text: `Eliminate the garrison (${s.killed}/${s.target})`, waypoint: s.site };
+    case 'assault': {
+      if (s.cores?.length) {
+        const next = s.cores.find((c) => !c.done) ?? null;
+        return { text: `Siege: destroy the citadel's power cores (${s.cores.filter((c) => c.done).length}/${s.cores.length})`, waypoint: next };
+      }
+      return { text: `Eliminate the garrison (${s.killed}/${s.target})`, waypoint: s.site };
+    }
     case 'boss': return { text: 'Defeat the Crystal Warden', waypoint: s.site };
     case 'exploration': {
       const next = s.beacons.find((b) => !b.done) ?? null;
