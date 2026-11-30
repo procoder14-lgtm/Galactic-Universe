@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0 — 2026-11-30 — Caves, ravines and an offhand
+- **About 9× more caves:** two networks of winding tunnels (wider than before), huge open caverns deep down, and cave
+  entrances that break through to the surface (measured over a 128×128 area: about 17k → 160k blocks of cave space).
+  Chunk generation time is unchanged.
+- **Ravines:** long, narrow, V-shaped cuts 20–40 blocks deep, scattered across every planet. They keep away from structures
+  and the spawn area. Trees don't float over them, and you never spawn in one.
+- **Offhand (left hand):** a new slot. Press **F**, or tap the **L** slot on the hotbar, to swap hands. Use/place uses your right
+  hand first, then your left hand if the right-hand item can't be placed (e.g. sword in the right, torches in the left). The
+  left-hand item is shown on the left of the screen, a torch there still lights the area, and it works in multiplayer
+  (new server `swap` message, which also fixes inventory rearranging being undone online).
+  *Creative flight is now double-tap jump only; F used to toggle it.*
+
 ## 0.7.0 — 2026-11-30 — Structures and a game-mode switch
 - **Game mode switch:** the pause menu now has Survival / Creative buttons (single-player). The choice is saved with the world.
   Multiplayer servers stay Survival.

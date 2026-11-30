@@ -140,12 +140,19 @@ export function InventoryPanel({ hud, game, onClose }: { hud: Hud; game: Game; o
         </div>
 
         <div className="inv-grid">
-          {hud.inventory.map((s, i) => (
+          {hud.inventory.slice(0, 36).map((s, i) => (
             <button key={i} className={`slot ${i < 9 ? 'hot' : ''} ${pick === i ? 'picked' : ''} ${i === hud.selected ? 'sel' : ''}`} onClick={() => clickSlot(i)}
               aria-label={s ? `${itemDef(s.item)?.name} ×${s.count}` : 'Empty slot'}>
               {s && <ItemIcon item={s.item} count={s.count} />}
             </button>
           ))}
+        </div>
+        <div className="offhand-row">
+          <button className={`slot offhand ${pick === 36 ? 'picked' : ''}`} onClick={() => clickSlot(36)}
+            aria-label={hud.inventory[36] ? `Left hand: ${itemDef(hud.inventory[36]!.item)?.name}` : 'Left hand empty'}>
+            {hud.inventory[36] && <ItemIcon item={hud.inventory[36]!.item} count={hud.inventory[36]!.count} />}
+          </button>
+          <small><b>Left hand</b> — put a torch (or blocks) here: use/place uses it whenever your right-hand item can't be placed. Press <b>F</b> (or tap the L slot on the hotbar) to swap hands.</small>
         </div>
         {infoDef && <p className="item-info"><b>{infoDef.name}</b>{infoDef.damage ? ` · ${infoDef.damage} dmg` : ''}{infoDef.food ? ` · +${infoDef.food} food` : ''}{infoDef.ammo && infoDef.ammo !== infoDef.id ? ` · uses ${itemDef(infoDef.ammo)?.name}` : ''}{infoDef.info ? ` — ${infoDef.info}` : ''}</p>}
 

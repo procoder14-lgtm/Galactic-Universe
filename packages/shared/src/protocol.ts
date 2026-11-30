@@ -35,6 +35,8 @@ export type ClientMessage =
   | { t: 'trade_respond'; id: number; accept: boolean }
   | { t: 'craft'; recipe: string; seq: number }
   | { t: 'eat'; slot: number; seq: number }
+  /** Rearrange two inventory slots (including the offhand). */
+  | { t: 'swap'; a: number; b: number }
   /** Feed the held treat to a wild creature (taming). */
   | { t: 'tame'; creature: number; slot: number }
   /** Deploy the companion droid in a slot, or command companions. */

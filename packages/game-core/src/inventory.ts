@@ -2,7 +2,9 @@ import { itemDef, type InventorySnapshot } from '@galactic/shared';
 
 export interface Stack { item: string; count: number }
 
-export const INVENTORY_SIZE = 36;
+/** 36 backpack/hotbar slots + 1 offhand (left hand) slot at index 36. */
+export const INVENTORY_SIZE = 37;
+export const OFFHAND_SLOT = 36;
 export const HOTBAR_SIZE = 9;
 
 export class Inventory {
@@ -26,6 +28,7 @@ export class Inventory {
       }
     }
     for (let i = 0; i < this.slots.length && count > 0; i++) {
+      if (i === OFFHAND_SLOT) continue; // new pickups never land in the left hand
       if (!this.slots[i]) {
         const n = Math.min(count, def.stack);
         this.slots[i] = { item, count: n };
@@ -69,7 +72,12 @@ export class Inventory {
     return this.slots[this.selected];
   }
 
+  get offhand(): Stack | null {
+    return this.slots[OFFHAND_SLOT] ?? null;
+  }
+
   swap(a: number, b: number): void {
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b < 0 || a >= this.slots.length || b >= this.slots.length) return;
     const t = this.slots[a];
     this.slots[a] = this.slots[b];
     this.slots[b] = t;

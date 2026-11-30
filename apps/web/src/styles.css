@@ -350,3 +350,7 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .cat-grid { max-height: min(46vh, 380px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 2px; }
 .mode-switch { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 6px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
 .mode-switch span { color: var(--muted); font-size: 0.9em; flex: 1; }
+.hotbar .slot.offhand { margin-right: 8px; border-style: dashed; background: rgba(255, 200, 120, 0.08); }
+.offhand-row { display: flex; align-items: center; gap: 10px; margin: -0.4em 0 0.8em; }
+.offhand-row .slot { width: 52px; height: 52px; flex: none; border-style: dashed; }
+.offhand-row small { color: var(--muted); }

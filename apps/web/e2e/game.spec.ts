@@ -76,7 +76,7 @@ test('touch: hotbar taps work and layout fits portrait + landscape', async ({ pa
   await page.getByText('Creative').tap();
   await page.getByText('Create & Play').tap();
   await expect(page.locator('.touch')).toBeVisible({ timeout: 60_000 });
-  await page.locator('.hotbar .slot').nth(4).tap();
+  await page.locator('.hotbar .slot:not(.offhand)').nth(4).tap();
   expect(await page.evaluate(() => (window.__game as unknown as { inventory: { selected: number } }).inventory.selected)).toBe(4);
   for (const vp of [{ width: 810, height: 1080 }, { width: 1080, height: 810 }]) {
     await page.setViewportSize(vp);

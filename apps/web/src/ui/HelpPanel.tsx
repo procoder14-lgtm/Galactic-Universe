@@ -8,6 +8,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
           <dl>
             <dt>W A S D</dt><dd>Move</dd>
             <dt>Mouse</dt><dd>Look (click the game to capture the mouse)</dd>
+            <dt>F</dt><dd>Swap right/left hand (left hand = offhand: torches or blocks to place while holding a weapon)</dd>
             <dt>Space</dt><dd>Jump · swim up · double-tap to fly (creative)</dd>
             <dt>Shift</dt><dd>Sprint (uses stamina) · descend while flying</dd>
             <dt>Left click</dt><dd>Hold to mine · attack creatures</dd>

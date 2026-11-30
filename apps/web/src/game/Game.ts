@@ -4,7 +4,7 @@ import {
   type InventorySnapshot, type PlayerState, type ServerMessage, type TradeItem, type SquadOpView,
 } from '@galactic/shared';
 import {
-  CREATURE_KINDS, CREATURE_SPEC, TAME_FOOD, pelletDirs, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
+  OFFHAND_SLOT, CREATURE_KINDS, CREATURE_SPEC, TAME_FOOD, pelletDirs, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
   tickVitals, tryBreak, tryPlace, buildOutpost, missionEvent, newMissionState, acceptMission, completeMission, buyItem, sellItem,
   missionDef, type MissionState, type ObjectiveType, planetSeed, travelSave, JUMP_FUEL, STATION_DECK,
   ABILITIES, SUITS, XP_REWARDS, absorbDamage, addXp, blinkTarget, castAbility, damageMultiplier, mantleTarget, newCombatState,
@@ -150,6 +150,10 @@ export class Game {
   private crack: THREE.Mesh;
   private held = new THREE.Group();
   private heldItem: string | null | undefined = undefined;
+  /** Left hand (offhand) model and its swing timer. */
+  private heldOff = new THREE.Group();
+  private heldOffItem: string | null | undefined = undefined;
+  private offSwingT = 0;
   /** Weapon animation state: length of the current attack, alternating slash side, equip raise. */
   private swingDur = 0.25;
   private swingAlt = false;
@@ -309,6 +313,7 @@ export class Game {
 
     this.held.position.set(0.36, -0.32, -0.55);
     this.camera.add(this.held);
+    this.camera.add(this.heldOff);
     this.scene.add(this.vfx.group);
     // Exosuit progression: single-player keeps it in the save; multiplayer uses a free loadout (all suits).
     this.progression = opts.net ? { ...newProgression(), suits: ['striker', 'nightveil', 'bulwark', 'aegis'] } : structuredClone(save.progression ?? newProgression());
@@ -493,6 +498,7 @@ export class Game {
     switch (a) {
       case 'camera': this.cameraMode = this.cameraMode === 'first' ? 'third' : 'first'; this.hud.camera = this.cameraMode; this.emit(); break;
       case 'fly': if (this.mode === 'creative') { this.flying = !this.flying; this.toast(this.flying ? 'Flight on' : 'Flight off'); } break;
+      case 'swaphands': this.swapHands(); break;
       case 'jump': this.input.pressed.add('jump'); break;
       case 'ability0': this.useAbility(0); break;
       case 'ability1': this.useAbility(1); break;
@@ -515,7 +521,17 @@ export class Game {
 
   swapSlots(a: number, b: number) {
     this.inventory.swap(a, b);
+    this.opts.net?.client.send({ t: 'swap', a, b });
     this.syncInventory();
+  }
+
+  /** Swap the item in your right hand with your left hand (offhand). */
+  swapHands() {
+    if (this.hud.dead || this.piloting) return;
+    this.swapSlots(this.inventory.selected, OFFHAND_SLOT);
+    const off = this.inventory.offhand;
+    this.toast(off ? `Left hand: ${itemDef(off.item)?.name} — use/place uses it when your right hand can't` : 'Left hand empty');
+    this.audio.play('click');
   }
 
   craftRecipe(id: string) {
@@ -1895,6 +1911,7 @@ export class Game {
       this.breakProgress = 0;
       const sdef = itemDef(heldItem!);
       if (sdef?.scope && this.input.take('use')) { this.input.placing = false; this.scoped = !this.scoped; this.emit(); }
+      else if (!sdef?.scope && (this.input.take('use') || (this.input.placing && this.useCd <= 0)) && this.useCd <= 0 && this.inventory.offhand) { this.useCd = 0.25; this.doUse(this.target); }
       if ((attackPressed || this.input.mining) && this.attackCd <= 0) this.fire(heldItem!, origin, dir);
       return;
     }
@@ -2104,10 +2121,25 @@ export class Game {
     if (r.drops.length) this.syncInventory();
   }
 
+  /**
+   * Use/place: the right (main) hand goes first; if it holds nothing usable (a sword, a gun, a pickaxe…),
+   * the left hand's item is used instead — so you can fight with a sword and still place torches.
+   */
   private doUse(t: RayHit | null) {
-    const stack = this.inventory.selectedStack;
-    // Open the fabricator UI when using one.
+    // Open the crafting UI when using a table.
     if (t && (t.block === Block.CraftingTable || t.block === Block.Workbench) && !this.input.keys.has('ShiftLeft')) { this.uiAction?.('inventory'); return; }
+    const usable = (st: { item: string } | null) => {
+      const d = st ? itemDef(st.item) : undefined;
+      return !!d && (d.kind === 'block' || d.kind === 'seed' || d.kind === 'food' || d.kind === 'vehicle' || d.kind === 'companion' || d.id === 'hoe');
+    };
+    const main = this.inventory.selectedStack, off = this.inventory.offhand;
+    const slot = usable(main) || !usable(off) ? this.inventory.selected : OFFHAND_SLOT;
+    if (slot === OFFHAND_SLOT) this.offSwingT = 0.25;
+    this.useSlot(t, slot);
+  }
+
+  private useSlot(t: RayHit | null, slot: number) {
+    const stack = this.inventory.slots[slot];
     if (!stack) return;
     const def = itemDef(stack.item);
     if (!def) return;
@@ -2122,7 +2154,7 @@ export class Game {
       for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) sy = Math.max(sy, this.world.surfaceY(Math.floor(sx) + dx, Math.floor(sz) + dz));
       if (sy < 0) return;
       this.spawnShip(sx, sy, sz, this.yaw);
-      this.inventory.removeFromSlot(this.inventory.selected, 1);
+      this.inventory.removeFromSlot(slot, 1);
       const b = this.ship!.body;
       this.save.ship = { pos: [b.x, b.y, b.z], yaw: this.yaw };
       this.toast('Starship deployed — look at it and use/place to board', 'good');
@@ -2130,12 +2162,12 @@ export class Game {
       return;
     }
     if (def.kind === 'companion' && def.droid) {
-      if (this.opts.net) { this.opts.net.client.send({ t: 'droid', slot: this.inventory.selected }); this.audio.play('droid'); return; }
+      if (this.opts.net) { this.opts.net.client.send({ t: 'droid', slot }); this.audio.play('droid'); return; }
       if (!this.creatureSim) return;
       if (this.creatureSim.companionsOf('me').length >= 4) { this.toast('You can have up to 4 companions', 'warn'); return; }
       const fx = this.body.x - Math.sin(this.yaw) * 1.5, fz = this.body.z - Math.cos(this.yaw) * 1.5;
       this.creatureSim.spawnCompanion(def.droid, 'me', fx, this.body.y + 0.5, fz);
-      this.inventory.removeFromSlot(this.inventory.selected, 1);
+      this.inventory.removeFromSlot(slot, 1);
       this.vfx.burst(fx, this.body.y + 1, fz, 1, 0x7cf0ff, 0.4);
       this.audio.play('droid');
       this.toast(`${def.name} activated! It will follow you. Use/place on it to make it stay.`, 'good');
@@ -2145,8 +2177,8 @@ export class Game {
     }
     if (def.kind === 'food') {
       if (this.mode === 'survival' && eat(this.vitals, stack.item)) {
-        if (this.opts.net) this.opts.net.client.send({ t: 'eat', slot: this.inventory.selected, seq: this.opts.net.client.seq++ });
-        this.inventory.removeFromSlot(this.inventory.selected, 1);
+        if (this.opts.net) this.opts.net.client.send({ t: 'eat', slot, seq: this.opts.net.client.seq++ });
+        this.inventory.removeFromSlot(slot, 1);
         this.audio.play('eat');
         this.syncInventory();
       } else if (this.mode === 'survival') this.toast('You are not hungry');
@@ -2159,7 +2191,7 @@ export class Game {
       if (!['item cannot be placed'].includes(r.reason)) this.toast(capitalize(r.reason), 'warn');
       return;
     }
-    this.swingT = 0.2;
+    if (slot !== OFFHAND_SLOT) this.swingT = 0.2;
     this.audio.play('place');
     if (stack.item === 'seeds') this.crops[`${px},${py},${pz}`] = this.playTime;
     this.onEvent?.({ type: stack.item === 'hoe' ? 'place' : 'place', id: stack.item, count: 1 });
@@ -2189,7 +2221,9 @@ export class Game {
     this.lightUniforms.uNight.value = 1 - d;
     this.lightUniforms.uTime.value = (performance.now() / 1000) % 3600;
     // Held light source: torches flicker, sabers hum steadily.
-    const hdef = itemDef(this.inventory.selectedStack?.item ?? '');
+    // Brightest of the two hands wins.
+    const hm = itemDef(this.inventory.selectedStack?.item ?? ''), ho = itemDef(this.inventory.offhand?.item ?? '');
+    const hdef = (ho?.light ?? 0) > (hm?.light ?? 0) ? ho : hm;
     const hl = this.lightUniforms.uHeld.value;
     if (hdef?.light && !this.piloting) {
       const t = performance.now() / 1000;
@@ -2215,11 +2249,14 @@ export class Game {
       this.camera.position.copy(eye).addScaledVector(back, 10).add(new THREE.Vector3(0, 2.5, 0));
       this.avatar.root.visible = false;
       this.held.visible = false;
+      this.heldOff.visible = false;
     } else if (this.cameraMode === 'first') {
       this.camera.position.copy(eye);
       this.avatar.root.visible = false;
       this.held.visible = !!this.inventory.selectedStack;
+      this.heldOff.visible = !!this.inventory.offhand && !this.scoped;
     } else {
+      this.heldOff.visible = false;
       // Over-the-shoulder; pull in when terrain is behind the player.
       let dist = 4;
       const back = dir.clone().negate();
@@ -2248,6 +2285,27 @@ export class Game {
       speed: Math.hypot(this.body.vx, this.body.vz), equip: 1 - this.equipT, scoped: this.scoped && this.cameraMode === 'first', time: performance.now() / 1000,
     });
     this.equipT = Math.max(0, this.equipT - dt * 4);
+    // Left hand: mirrored on the left, with its own little swing when it places something.
+    const offItem = this.inventory.offhand?.item ?? null;
+    if (offItem !== this.heldOffItem) {
+      for (const c of [...this.heldOff.children]) { this.heldOff.remove(c); disposeViewModel(c as THREE.Group); }
+      if (offItem) {
+        const m = buildViewModel(offItem);
+        m.rotation.y = -m.rotation.y;
+        m.rotation.z = -m.rotation.z;
+        this.heldOff.add(m);
+      }
+      this.heldOffItem = offItem;
+    }
+    this.offSwingT = Math.max(0, this.offSwingT - dt);
+    {
+      const t = performance.now() / 1000, walk = Math.min(1, Math.hypot(this.body.vx, this.body.vz) / 5);
+      const sw = this.offSwingT > 0 ? Math.sin((this.offSwingT / 0.25) * Math.PI) : 0;
+      this.heldOff.position.set(-0.36 - Math.sin(t * 5.2) * 0.012 * walk, -0.33 - Math.abs(Math.cos(t * 5.2)) * 0.018 * walk + Math.sin(t * 1.4 + 1) * 0.004 - sw * 0.2, -0.55 - sw * 0.15);
+      this.heldOff.rotation.set(-sw * 1.2, -0.5, 0);
+      const f = this.heldOff.getObjectByName('flame');
+      if (f) f.scale.setScalar(1 + Math.sin(t * 17 + 2) * 0.08 + Math.sin(t * 29) * 0.05);
+    }
     if (this.cinematic) {
       const c = this.cinematic;
       c.t += dt;
@@ -2266,6 +2324,7 @@ export class Game {
         this.camera.position.copy(head).addScaledVector(dirC, dist);
         this.camera.lookAt(target.x, target.y + 2, target.z);
         this.held.visible = false;
+        this.heldOff.visible = false;
         this.avatar.root.visible = true;
         this.hud.cinematic = { title: c.title, subtitle: c.subtitle, k };
         return;

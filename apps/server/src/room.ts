@@ -251,6 +251,10 @@ export class Room {
         p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
         return;
       }
+      case 'swap': {
+        p.inventory.swap(Number(msg.a), Number(msg.b));
+        return;
+      }
       case 'tame': {
         const c = this.creatures.get(Number(msg.creature));
         const s = p.inventory.slots[msg.slot];
@@ -702,7 +706,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   try {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return null;
-    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'attack', 'shoot', 'respawn', 'trade_offer', 'trade_respond', 'tame', 'droid', 'companions', 'loadout', 'ability', 'rank_ability', 'upgrade_weapon', 'op_start', 'op_abandon', 'op_interact'].includes(m.t)) return null;
+    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'attack', 'shoot', 'respawn', 'trade_offer', 'trade_respond', 'swap', 'tame', 'droid', 'companions', 'loadout', 'ability', 'rank_ability', 'upgrade_weapon', 'op_start', 'op_abandon', 'op_interact'].includes(m.t)) return null;
     return m as ClientMessage;
   } catch {
     return null;

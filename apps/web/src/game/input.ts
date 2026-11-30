@@ -44,7 +44,7 @@ export function attachKeyboardMouse(canvas: HTMLCanvasElement, input: InputState
       if (!input.keys.has(code)) {
         if (/^Digit[1-9]$/.test(code)) opts.onAction(`slot${Number(code.slice(5)) - 1}`);
         const map: Record<string, string> = {
-          KeyE: 'inventory', KeyY: 'trade', KeyV: 'camera', KeyZ: 'ability0', KeyX: 'ability1', KeyR: 'ability2', KeyC: 'slide', KeyG: 'suitbay', F5: 'camera', KeyF: 'fly', KeyT: 'chat', KeyQ: 'drop', Escape: 'pause', KeyM: 'map', KeyH: 'help',
+          KeyE: 'inventory', KeyY: 'trade', KeyV: 'camera', KeyZ: 'ability0', KeyX: 'ability1', KeyR: 'ability2', KeyC: 'slide', KeyG: 'suitbay', F5: 'camera', KeyF: 'swaphands', KeyT: 'chat', KeyQ: 'drop', Escape: 'pause', KeyM: 'map', KeyH: 'help',
         };
         if (map[code]) { opts.onAction(map[code]); if (code === 'F5' || code === 'KeyT') e.preventDefault(); }
       }

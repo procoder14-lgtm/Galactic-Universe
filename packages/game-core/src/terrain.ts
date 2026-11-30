@@ -39,11 +39,54 @@ export class TerrainGenerator {
     return Math.max(4, Math.min(WORLD_HEIGHT - 12, Math.floor(h)));
   }
 
-  private isCave(x: number, y: number, z: number, surface: number): boolean {
-    if (y < 3 || y > surface - 3) return false;
+  /**
+   * Caves, in three layers:
+   *  - two networks of winding "spaghetti" tunnels at different scales,
+   *  - big open caverns deep down,
+   *  - entrances: in some areas tunnels break through to the surface.
+   * `entrance` is the per-column surface-opening factor (see caveColumn).
+   */
+  private isCave(x: number, y: number, z: number, surface: number, entrance: boolean): boolean {
+    if (y < 3) return false;
+    const top = entrance ? surface + 1 : surface - 3;
+    if (y > top) return false;
     const n = this.caveNoise.noise3(x / 28, y / 18, z / 28);
-    const n2 = this.caveNoise.noise3(x / 28 + 50, y / 18 + 50, z / 28 + 50);
-    return Math.abs(n) < 0.07 && Math.abs(n2) < 0.12;
+    if (Math.abs(n) < 0.165) {
+      const n2 = this.caveNoise.noise3(x / 28 + 50, y / 18 + 50, z / 28 + 50);
+      if (Math.abs(n2) < 0.23) return true;
+    }
+    const m = this.caveNoise.noise3(x / 52 + 200, y / 26, z / 52 - 200);
+    if (Math.abs(m) < 0.105) {
+      const m2 = this.caveNoise.noise3(x / 52 - 300, y / 26 + 90, z / 52 + 300);
+      if (Math.abs(m2) < 0.18) return true;
+    }
+    // Caverns: large chambers, flatter floors (y squashed), kept well below the surface.
+    if (y > 5 && y < surface - 8) {
+      const c = this.detail.noise3(x / 64, y / 22, z / 64);
+      if (c > 0.25) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Ravines: long, narrow, deep V-shaped cuts following the zero line of a 2D noise field, only where a
+   * second mask allows (so they are scattered, not everywhere). Returns the ravine bottom y, or -1.
+   */
+  ravineBottom(x: number, z: number, surface: number): number {
+    if (surface <= SEA_LEVEL + 2 || x * x + z * z < 56 * 56) return -1; // keep the spawn and outpost safe
+    const mask = this.detail.noise2(x / 260 + 40, z / 260 - 40);
+    if (mask < -0.1) return -1;
+    const r = Math.abs(this.detail.noise2(x / 120 - 700, z / 120 + 700));
+    const width = 0.03 + 0.02 * this.detail.noise2(x / 50, z / 50 + 9);
+    if (r >= width) return -1;
+    const depth = 22 + Math.floor(20 * (0.5 + 0.5 * this.caveNoise.noise2(x / 80, z / 80)));
+    const centre = 1 - r / width; // 1 at the middle of the ravine, 0 at the rim
+    return Math.max(4, surface - Math.floor(depth * Math.sqrt(centre)));
+  }
+
+  /** Does this column get a cave entrance (tunnels allowed to break the surface)? */
+  private caveColumn(x: number, z: number): boolean {
+    return this.caveNoise.noise2(x / 90 - 55, z / 90 + 55) > 0.45;
   }
 
   generate(cx: number, cz: number): Uint8Array {
@@ -53,6 +96,7 @@ export class TerrainGenerator {
     const ox = cx * CHUNK_SIZE;
     const oz = cz * CHUNK_SIZE;
     const heights = new Int16Array(CHUNK_SIZE * CHUNK_SIZE);
+    const sites = structuresNearChunk(this.seed, this.planetId, cx, cz, (x, z) => this.heightAt(x, z));
 
     for (let lz = 0; lz < CHUNK_SIZE; lz++) {
       for (let lx = 0; lx < CHUNK_SIZE; lx++) {
@@ -61,6 +105,9 @@ export class TerrainGenerator {
         const h = this.heightAt(x, z);
         heights[lx + lz * CHUNK_SIZE] = h;
         const beach = h <= SEA_LEVEL + 1 && p.liquid !== Block.Air;
+        const inSite = sites.length > 0 && inStructure(sites, x, z, 3);
+        const entrance = !beach && !inSite && this.caveColumn(x, z);
+        const ravine = inSite ? -1 : this.ravineBottom(x, z, h);
         for (let y = 0; y < WORLD_HEIGHT; y++) {
           let id: number = Block.Air;
           if (y === 0) id = Block.Bedrock;
@@ -76,7 +123,7 @@ export class TerrainGenerator {
             else if (r < 0.0195 && y < 22) id = Block.CrystalOre;
             if (p.id === 'rubra' && r > 0.985 && y < 50) id = Block.IronOre;
           }
-          if (id !== Block.Air && id !== Block.Bedrock && id !== p.liquid && this.isCave(x, y, z, h)) {
+          if (id !== Block.Air && id !== Block.Bedrock && id !== p.liquid && ((ravine >= 0 && y >= ravine) || this.isCave(x, y, z, h, entrance))) {
             id = Block.Air;
           }
           out[blockIndex(lx, y, lz)] = id;
@@ -107,6 +154,7 @@ export class TerrainGenerator {
         const z = oz + tz;
         if (hash3(this.seed ^ 0x7f4a7c15, x, 0, z) > p.treeChance) continue;
         if (sites.length && inStructure(sites, x, z)) continue;
+        if (this.ravineBottom(x, z, this.heightAt(x, z)) >= 0) continue; // no trees floating over ravines
         const h = this.heightAt(x, z);
         if (h <= SEA_LEVEL + 1) continue;
         const trunk = 4 + Math.floor(hash3(this.seed, x, 1, z) * 3);
@@ -149,6 +197,7 @@ export class TerrainGenerator {
         const z = Math.round(Math.sin((a / steps) * Math.PI * 2) * r);
         const h = this.heightAt(x, z);
         if (p.liquid !== Block.Air && h <= SEA_LEVEL + 1) continue;
+        if (this.ravineBottom(x, z, h) >= 0 || this.caveColumn(x, z)) continue;
         let tree = false;
         for (let dz = -2; dz <= 2 && !tree; dz++)
           for (let dx = -2; dx <= 2; dx++)

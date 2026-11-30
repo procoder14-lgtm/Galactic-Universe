@@ -95,6 +95,16 @@ export function Hud({ hud, game, settings }: { hud: HudState; game: Game; settin
         )}
         {selected && <div className="held-name">{itemDef(selected.item)?.name}</div>}
         <div className="hotbar" role="toolbar" aria-label="Hotbar">
+          {(() => {
+            const off = hud.inventory[36];
+            return (
+              <button className="slot offhand" aria-label={`Left hand${off ? `: ${itemDef(off.item)?.name} ×${off.count}` : ' empty'} — tap to swap hands`}
+                title="Left hand (F to swap)" onPointerDown={(e) => { e.stopPropagation(); game.swapHands(); }}>
+                {off && <ItemIcon item={off.item} count={off.count} />}
+                <span className="key">L</span>
+              </button>
+            );
+          })()}
           {hud.inventory.slice(0, 9).map((s, i) => (
             <button key={i} className={`slot ${i === hud.selected ? 'sel' : ''}`} aria-label={`Slot ${i + 1}${s ? `: ${itemDef(s.item)?.name} ×${s.count}` : ' empty'}`}
               onPointerDown={(e) => { e.stopPropagation(); game.selectSlot(i); }}>
