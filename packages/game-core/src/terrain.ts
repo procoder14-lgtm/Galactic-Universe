@@ -124,6 +124,29 @@ export class TerrainGenerator {
     }
   }
 
+  /**
+   * Finds a dry, tree-free spawn column near the origin using only the height function
+   * (no chunk generation — cheap enough for the main thread on low-end devices).
+   */
+  findSpawnColumn(): { x: number; y: number; z: number } {
+    const p = this.planet;
+    for (let r = 0; r < 160; r += 3) {
+      const steps = Math.max(1, Math.floor(r * 0.8));
+      for (let a = 0; a < steps; a++) {
+        const x = Math.round(Math.cos((a / steps) * Math.PI * 2) * r);
+        const z = Math.round(Math.sin((a / steps) * Math.PI * 2) * r);
+        const h = this.heightAt(x, z);
+        if (p.liquid !== Block.Air && h <= SEA_LEVEL + 1) continue;
+        let tree = false;
+        for (let dz = -2; dz <= 2 && !tree; dz++)
+          for (let dx = -2; dx <= 2; dx++)
+            if (p.treeChance > 0 && hash3(this.seed ^ 0x7f4a7c15, x + dx, 0, z + dz) <= p.treeChance) { tree = true; break; }
+        if (!tree) return { x: x + 0.5, y: h + 1, z: z + 0.5 };
+      }
+    }
+    return { x: 0.5, y: this.spawnHeight(0, 0), z: 0.5 };
+  }
+
   /** A safe spawn height (top solid block + 1) at the given column. */
   spawnHeight(x: number, z: number): number {
     return Math.max(this.heightAt(x, z), SEA_LEVEL) + 2;

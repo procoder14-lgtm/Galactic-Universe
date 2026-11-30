@@ -51,6 +51,7 @@ export function GameView({ session, settings, onSettings, onQuit }: {
     game.uiAction = (a) => {
       if (a === 'inventory') setOverlay((o) => (o === 'inventory' ? 'none' : 'inventory'));
       if (a === 'pause') setOverlay((o) => (o === 'none' ? 'pause' : 'none'));
+      if (a === 'pause-open') setOverlay((o) => (o === 'none' ? 'pause' : o));
       if (a === 'chat' && session.kind === 'multi') setOverlay('chat');
       if (a === 'help') setOverlay('help');
     };
@@ -62,6 +63,22 @@ export function GameView({ session, settings, onSettings, onQuit }: {
     if (overlay === 'pause') game.setPaused(true);
     else { game.setPaused(false); game.setUiOpen(open); }
   }, [game, overlay]);
+
+  // iOS Safari ignores user-scalable=no: block pinch/double-tap zoom and rubber-band scrolling in game.
+  useEffect(() => {
+    const prevent = (e: Event) => e.preventDefault();
+    const noMultiTouchScroll = (e: TouchEvent) => { if (!(e.target as HTMLElement).closest('.panel, .chat-input')) e.preventDefault(); };
+    document.addEventListener('gesturestart', prevent);
+    document.addEventListener('gesturechange', prevent);
+    document.addEventListener('dblclick', prevent);
+    document.addEventListener('touchmove', noMultiTouchScroll, { passive: false });
+    return () => {
+      document.removeEventListener('gesturestart', prevent);
+      document.removeEventListener('gesturechange', prevent);
+      document.removeEventListener('dblclick', prevent);
+      document.removeEventListener('touchmove', noMultiTouchScroll);
+    };
+  }, []);
 
   // Close overlays with Escape (pause menu itself is opened by Escape via the game).
   useEffect(() => {

@@ -136,6 +136,7 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .click-to-play { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); background: var(--panel); padding: 0.6em 1.2em; border-radius: 12px; border: 1px solid var(--border); cursor: pointer; z-index: 5; }
 
 .hud { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+.touch-top, .touch-actions, .tbtn { pointer-events: auto; }
 .hud.underwater { background: rgba(20, 70, 160, 0.35); }
 .crosshair { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; transform: translate(-50%, -50%); }
 .crosshair::before, .crosshair::after { content: ''; position: absolute; background: rgba(255, 255, 255, 0.9); mix-blend-mode: difference; }
@@ -195,7 +196,7 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .chat-input input { flex: 1; background: var(--panel-solid); border: 1px solid var(--border); border-radius: 10px; padding: 0.6em; font-size: 16px; }
 
 /* ───────── Touch controls ───────── */
-.touch { position: absolute; inset: 0; z-index: 12; }
+.touch { position: absolute; inset: 0; z-index: 9; }
 .look-zone { position: absolute; inset: 0; touch-action: none; }
 .stick-zone { position: absolute; left: 0; bottom: 0; width: 42%; height: 60%; touch-action: none; }
 .stick {
@@ -229,4 +230,16 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
   .starfield { animation: none; }
   .toast { animation: none; }
+}
+
+/* Portrait tablets/phones: lift the hotbar & vitals above the joystick and action buttons. */
+@media (orientation: portrait) and (pointer: coarse) {
+  .bottom { bottom: calc(256px + var(--safe-b)); }
+  .chat-log { bottom: calc(360px + var(--safe-b)); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .vitals .bar { width: 90px; height: 14px; }
+  .bar span { font-size: 9px; line-height: 12px; }
+  .stick { width: 110px; height: 110px; bottom: calc(16px + var(--safe-b)); }
+  .touch-actions { transform: scale(0.78); transform-origin: bottom right; }
 }

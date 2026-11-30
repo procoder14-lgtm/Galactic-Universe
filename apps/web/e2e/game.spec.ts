@@ -67,3 +67,29 @@ test('menu works offline after first visit', async ({ page, context }) => {
   await expect(page.getByText(/Offline/)).toBeVisible();
   await context.setOffline(false);
 });
+
+test('touch: hotbar taps work and layout fits portrait + landscape', async ({ page, browserName }, info) => {
+  test.skip(info.project.name !== 'ipad-emulated', 'touch-only test');
+  void browserName;
+  await page.goto('/?debug=1');
+  await page.getByText('New World').tap();
+  await page.getByText('Creative').tap();
+  await page.getByText('Create & Play').tap();
+  await expect(page.locator('.touch')).toBeVisible({ timeout: 60_000 });
+  await page.locator('.hotbar .slot').nth(4).tap();
+  expect(await page.evaluate(() => (window.__game as unknown as { inventory: { selected: number } }).inventory.selected)).toBe(4);
+  for (const vp of [{ width: 810, height: 1080 }, { width: 1080, height: 810 }]) {
+    await page.setViewportSize(vp);
+    await page.waitForTimeout(300);
+    const boxes = await page.evaluate(() => ['.hotbar', '.stick', '.touch-actions'].map((s) => {
+      const r = document.querySelector(s)!.getBoundingClientRect();
+      return { s, l: r.left, r: r.right, t: r.top, b: r.bottom };
+    }));
+    const [hot, stick, act] = boxes;
+    const overlap = (a: typeof hot, b: typeof hot) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+    expect(overlap(hot, stick), `hotbar vs stick at ${vp.width}x${vp.height}`).toBe(false);
+    expect(overlap(hot, act), `hotbar vs actions at ${vp.width}x${vp.height}`).toBe(false);
+    for (const b of boxes) expect(b.r).toBeLessThanOrEqual(vp.width + 1);
+    await page.screenshot({ path: `test-results/ipad-${vp.width}x${vp.height}.png` });
+  }
+});

@@ -223,7 +223,7 @@ export class Game {
     this.vitals = opts.net ? newVitals() : { ...save.player.vitals };
     const p = opts.net ? undefined : save.player.pos;
     const hasPos = p && p.every((n) => Number.isFinite(n));
-    this.spawn = opts.net ? { ...opts.net.welcome.players.find((pl) => pl.id === this.myId)!.pos } : this.world.findSpawn();
+    this.spawn = opts.net ? { ...opts.net.welcome.players.find((pl) => pl.id === this.myId)!.pos } : this.world.generator.findSpawnColumn();
     const start = hasPos ? { x: p![0], y: p![1], z: p![2] } : this.spawn;
     this.body = { x: start.x, y: start.y, z: start.z, vx: 0, vy: 0, vz: 0, onGround: false };
     this.yaw = opts.net ? 0 : save.player.yaw;
@@ -318,7 +318,7 @@ export class Game {
   private onVisibility = () => {
     if (document.hidden) {
       this.saveNow();
-      if (!this.opts.net) this.setPaused(true);
+      if (!this.opts.net && !this.paused) this.uiAction?.('pause-open');
       this.input.reset();
     }
   };
@@ -584,8 +584,7 @@ export class Game {
       if (ready) {
         this.hud.loading = false;
         // If spawning inside terrain (or a stale saved position), lift to the surface.
-        const sy = this.world.surfaceY(Math.floor(this.body.x), Math.floor(this.body.z));
-        if (sy > 0 && this.world.solidAt(Math.floor(this.body.x), Math.floor(this.body.y), Math.floor(this.body.z))) this.body.y = sy;
+        this.settleBody();
       }
       this.updateCamera(dt);
       this.renderer.render(this.scene, this.camera);
@@ -642,6 +641,23 @@ export class Game {
     if (this.hudT > 0.12) { this.hudT = 0; this.refreshHud(); }
   }
 
+  /** Make sure the player is not embedded in blocks (stale save, spawn next to a tree, edits by others). */
+  private settleBody() {
+    const clear = (x: number, y: number, z: number) =>
+      !this.world.solidAt(x, y, z) && !this.world.solidAt(x, y + 1, z);
+    const bx = Math.floor(this.body.x), by = Math.floor(this.body.y), bz = Math.floor(this.body.z);
+    if (clear(bx, by, bz)) return;
+    for (let r = 0; r <= 4; r++)
+      for (let dz = -r; dz <= r; dz++)
+        for (let dx = -r; dx <= r; dx++) {
+          const sy = this.world.surfaceY(bx + dx, bz + dz);
+          if (sy > 0 && clear(bx + dx, sy, bz + dz)) {
+            this.body.x = bx + dx + 0.5; this.body.y = sy; this.body.z = bz + dz + 0.5;
+            return;
+          }
+        }
+  }
+
   private updateLook() {
     const [dx, dy] = this.input.consumeLook();
     this.yaw -= dx * 0.0025;
@@ -683,6 +699,9 @@ export class Game {
     this.body.vz += (wishZ * speed - this.body.vz) * f;
 
     const jumpPressed = this.input.take('jump');
+    if (jumpPressed) this.jumpBuffer = 0.15;
+    this.jumpBuffer -= dt;
+    this.coyote = this.body.onGround ? 0.1 : this.coyote - dt;
     if (jumpPressed && this.mode === 'creative') {
       const now = performance.now();
       if (now - this.lastJumpPress < 300) { this.flying = !this.flying; this.toast(this.flying ? 'Flight on' : 'Flight off'); }
@@ -698,8 +717,10 @@ export class Game {
       if (jumpHeld) this.body.vy = Math.min(this.body.vy + 20 * dt, 3.5);
     } else {
       this.body.vy -= PLAYER.gravity * this.gravityScale * dt;
-      if ((jumpPressed || jumpHeld) && this.body.onGround) {
+      if ((this.jumpBuffer > 0 || jumpHeld) && this.coyote > 0 && this.body.vy <= 0.5) {
         this.body.vy = PLAYER.jumpVelocity;
+        this.jumpBuffer = 0;
+        this.coyote = 0;
         if (this.mode === 'survival') this.vitals.hunger = Math.max(0, this.vitals.hunger - 0.03);
       }
     }
@@ -718,10 +739,18 @@ export class Game {
       if (this.stepT > 2.2) { this.stepT = 0; this.audio.play('step'); }
     }
     this.avatar.animate(dt, hs, this.pitch, this.swingT > 0);
+    // Subtle FOV widening while sprinting/flying fast (skipped when the change would be tiny).
+    const fovTarget = this.opts.settings.fov + (sprinting || (this.flying && hs > 8) ? 6 : 0);
+    if (Math.abs(this.camera.fov - fovTarget) > 0.05) {
+      this.camera.fov += (fovTarget - this.camera.fov) * Math.min(1, dt * 8);
+      this.camera.updateProjectionMatrix();
+    }
     this.vitalsInput = { sprinting, moving };
   }
 
   private vitalsInput = { sprinting: false, moving: false };
+  private jumpBuffer = 0;
+  private coyote = 0;
 
   private updateVitals(dt: number) {
     if (this.mode !== 'survival') return;
@@ -746,16 +775,27 @@ export class Game {
     this.emit();
   }
 
-  private cameraRay(): { origin: THREE.Vector3; dir: THREE.Vector3 } {
-    const origin = new THREE.Vector3(this.body.x, this.body.y + PLAYER.eyeHeight, this.body.z);
+  private cameraRay(): { origin: THREE.Vector3; dir: THREE.Vector3; extra: number } {
     const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
-    return { origin, dir };
+    if (this.cameraMode === 'third') {
+      // Cast from the camera so the highlight matches the crosshair; reach is still measured from the eye.
+      const origin = this.camera.position.clone();
+      this.camera.getWorldDirection(dir);
+      const extra = origin.distanceTo(new THREE.Vector3(this.body.x, this.body.y + PLAYER.eyeHeight, this.body.z));
+      return { origin, dir, extra };
+    }
+    return { origin: new THREE.Vector3(this.body.x, this.body.y + PLAYER.eyeHeight, this.body.z), dir, extra: 0 };
   }
 
   private updateInteraction(dt: number) {
-    const { origin, dir } = this.cameraRay();
-    this.target = raycastVoxels(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, PLAYER.reach, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== Block.Water);
-    const creatureHit = this.creatures?.raycast(origin, dir, 3.5) ?? null;
+    const { origin, dir, extra } = this.cameraRay();
+    this.target = raycastVoxels(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, PLAYER.reach + extra, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== Block.Water);
+    if (this.target && extra > 0) {
+      const t = this.target;
+      const eyeDist = Math.hypot(t.x + 0.5 - this.body.x, t.y + 0.5 - this.body.y - PLAYER.eyeHeight, t.z + 0.5 - this.body.z);
+      if (eyeDist > PLAYER.reach + 0.5) this.target = null;
+    }
+    const creatureHit = this.creatures?.raycast(origin, dir, 3.5 + extra) ?? null;
     this.swingT -= dt;
     this.useCd -= dt;
     this.attackCd -= dt;
