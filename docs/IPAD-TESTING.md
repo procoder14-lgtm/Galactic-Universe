@@ -47,6 +47,12 @@ CHANGELOG.md). Tick each item ✅ / ❌ and add notes.
 - [ ] Start an Operation from Vex (or pause → Operations): the red waypoint marker points the way; complete a Survey.
 - [ ] Night fight with drones + a brute: FPS stays ≥ 25 on Low; effects are not blinding.
 
+## v0.4
+- [ ] Pair a Bluetooth controller (Xbox/PlayStation/MFi) to the iPad: sticks, triggers, A/B/X/Y, Start/Back all work in game.
+- [ ] Warden Hunt: the intro cinematic plays, can be skipped with a tap, boss bar shows.
+- [ ] Elite Outpost Assault (citadel siege) — FPS near the citadel on Low: ____
+- [ ] Rescue: walk through the research complex; interior is lit; crates give loot.
+
 ## Multiplayer (needs the deployed server)
 - [ ] Create an account, join a room; a second device sees you, block edits sync both ways.
 - [ ] Leave the server idle 20+ minutes (Render free sleeps), rejoin: first connect may take up to a minute; your inventory/builds are still there (requires DATABASE_URL set to Neon).

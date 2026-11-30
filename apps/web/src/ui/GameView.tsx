@@ -124,7 +124,7 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
           {!hud.loading && <Hud hud={hud} game={game} settings={settings} />}
           {hud.cinematic && (
             <div className="cinematic" onPointerDown={() => game.skipCinematic()} role="dialog" aria-label={`${hud.cinematic.title} — tap to skip`}>
-              <div className="lbox top" /><div className="lbox bottom" />
+              <div className="lbox lbox-top" /><div className="lbox lbox-bottom" />
               <div className="title-card" style={{ opacity: Math.min(1, hud.cinematic.k * 3) }}>
                 <h2>{hud.cinematic.title}</h2><p>{hud.cinematic.subtitle}</p>
               </div>

@@ -306,8 +306,8 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 /* ───────── Boss cinematic & health bar ───────── */
 .cinematic { position: absolute; inset: 0; z-index: 45; cursor: pointer; }
 .cinematic .lbox { position: absolute; left: 0; right: 0; height: 12vh; background: #000; animation: bars 0.5s ease-out; }
-.cinematic .lbox.top { top: 0; }
-.cinematic .lbox.bottom { bottom: 0; }
+.cinematic .lbox-top { top: 0; }
+.cinematic .lbox-bottom { bottom: 0; }
 @keyframes bars { from { height: 0; } }
 .title-card { position: absolute; left: 0; right: 0; bottom: 16vh; text-align: center; text-shadow: 0 2px 12px #000; }
 .title-card h2 { font-size: clamp(1.8rem, 6vw, 3.4rem); letter-spacing: 0.25em; margin: 0; color: #9ff0ff; }

@@ -44,9 +44,13 @@ flanking, retreat, cliff/water avoidance) · ✅ NPC quest giver & trader (Quart
 survey (exploration), boss — optional, abandonable · ✅ **Progression**: Explorer Rank, ability points, suit unlocks, rare drops ·
 ✅ **Suit Bay** customisation (colours, 3 helmets, per-class silhouettes) · ✅ Alien flora (glowcaps, ember spires, ice spikes) ·
 ✅ Multiplayer: server-validated abilities/shields/veil, suit looks & effects synced ·
-🟡 Multiplayer ability ranks are fixed at rank 1 (no server-side progression yet) · ⬜ Operations in multiplayer (squad ops) ·
-⬜ Laboratories as explorable interiors · ⬜ Massive enemy structures (dreadnought-scale) · ⬜ Cinematic boss intros ·
-⬜ Gamepad support
+✅ **Server-side account progression** (XP, Explorer Rank, ability ranks, weapon upgrades, credits — saved per account,
+used by server combat) · ✅ **Squad operations** in multiplayer (one per room, shared waves scaled by squad size, everyone rewarded) ·
+✅ **Walk-in research complex** (corridor, 4 rooms, lit interior, supply crates, holding cell) · ✅ **Massive enemy citadel**
+(3 tiers, ~45 blocks tall, ramps, spire) with a **siege** objective (destroy 3 power cores) on Elite assaults ·
+✅ **Cinematic boss intros** (letterbox, orbiting camera with collision, title card, original sting; skippable) + boss health bar ·
+✅ **Gamepad support** (standard mapping; Xbox/PlayStation/MFi) — tested with a simulated controller, **not a physical one** ·
+⬜ Gamepad navigation inside menus (menus still need touch/mouse except Start/B) · ⬜ Squad versions of Vex's story missions
 
 ## Phase 8 — Complete experience
 🟡 Security (validation, rate limits, hashed credentials, headers, CORS) · 🟡 Accessibility (ARIA, focus styles, UI scale,
@@ -56,6 +60,6 @@ tested in emulation only) · 🟡 Error handling · ✅ CI workflow · ⬜ Real 
 ## Next up (in order)
 1. **Real iPad 10th gen Safari pass** (docs/IPAD-TESTING.md) — now also: ability buttons, slide, wall-run feel on touch.
 2. Deploy (needs your free accounts): GitHub → Neon → Render → Cloudflare Pages.
-3. Squad operations, missions/NPCs and starships in multiplayer; server-side progression for accounts.
+3. Missions/NPCs and starships in multiplayer; gamepad menu navigation; real-controller test.
 4. Tool durability, furnace UI, armour; exploration scanner + waypoints.
 5. Music and water animation; optional textures on High/Ultra.

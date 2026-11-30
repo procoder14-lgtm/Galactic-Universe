@@ -190,3 +190,42 @@ test('exosuit: double jump, dash, slam kills, Suit Bay unlock/equip, survey oper
   expect(after).toEqual({ suit: 'bulwark', suits: 2 });
   expect(errors).toEqual([]);
 });
+
+test('gamepad controls and cinematic boss intro', async ({ page, context }, info) => {
+  test.skip(info.project.name !== 'desktop-chrome', 'desktop only');
+  test.setTimeout(120_000);
+  await context.addInitScript(() => {
+    const state = { buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), axes: [0, 0, 0, 0] };
+    (window as unknown as { __pad: typeof state }).__pad = state;
+    navigator.getGamepads = () => [{ id: 'Test Pad', index: 0, connected: true, mapping: 'standard', buttons: state.buttons, axes: state.axes, timestamp: 0 } as unknown as Gamepad];
+  });
+  await page.goto('/?debug=1');
+  await page.getByText('New World').click();
+  await page.locator('input[maxlength="32"]').fill('e2e-pad');
+  await page.getByText('Create & Play').click();
+  await expect(page.locator('.hotbar')).toBeVisible({ timeout: 60_000 });
+  type G = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const r = await page.evaluate(async () => {
+    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+    const g = (window as unknown as { __game: G }).__game, p = (window as unknown as { __pad: G }).__pad;
+    const z0 = g.body.z, slot0 = g.inventory.selected, yaw0 = g.yaw;
+    p.axes[1] = -1; await sleep(500); p.axes[1] = 0;
+    p.buttons[15].pressed = true; await sleep(80); p.buttons[15].pressed = false;
+    p.axes[2] = 1; await sleep(250); p.axes[2] = 0;
+    return { moved: z0 - g.body.z, slot: g.inventory.selected - slot0, turned: yaw0 - g.yaw };
+  });
+  expect(r.moved).toBeGreaterThan(1);
+  expect(r.slot).toBe(1);
+  expect(r.turned).toBeGreaterThan(0.1);
+  // Boss operation → intro cinematic → boss bar.
+  await page.evaluate(async () => {
+    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+    const g = (window as unknown as { __game: G }).__game;
+    g.startOperation('boss', 1);
+    const s = g.op; g.flying = true; g.body.x = s.site.x + 0.5; g.body.z = s.site.z + 14; g.body.y = 80;
+    for (let i = 0; i < 80 && s.status === 'travel'; i++) { await sleep(100); g.combat.overshield = 40; }
+  });
+  await expect(page.locator('.cinematic .title-card')).toContainText('CRYSTAL WARDEN', { timeout: 15_000 });
+  await page.locator('.cinematic').click();
+  await expect(page.locator('.boss-bar')).toBeVisible({ timeout: 8_000 });
+});

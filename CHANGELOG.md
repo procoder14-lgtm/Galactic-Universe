@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0 — 2026-11-30 — Squad play, citadels, labs, boss intros, controllers
+- **Multiplayer progression:** XP, Explorer Rank, ability ranks (1–3), weapon upgrades and credits are saved per account on the
+  server (PostgreSQL/Neon) and used by server-side combat. Guests keep progress until the server restarts.
+- **Squad operations:** all six operation types in multiplayer — launched from the pause menu or Vex, shared by the room,
+  waves scale with squad size, every member rewarded, rescue escort and boss HP synced.
+- **Citadel siege:** Elite assaults raise a massive 3-tier enemy citadel; destroy its three power cores under fire.
+- **Research complex:** walk-in lab with a lit corridor, four rooms, supply crates (loot) and a holding cell (rescues).
+- **Cinematic boss intros** with letterbox, orbiting camera, title card and an original sting; boss health bar.
+- **Gamepad support** (standard mapping) for movement, look, combat, abilities, hotbar, inventory, pause and Suit Bay.
+- Protocol v4.
+
 ## 0.3.0 — 2026-11-30 — Exosuit combat (new design direction)
 Original systems inspired by fast futuristic action games — no copied names, characters, assets or story.
 Tested in desktop Chromium + emulated iPad and against PostgreSQL 16; **not yet on a real iPad**.

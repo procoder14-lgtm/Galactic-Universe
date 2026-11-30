@@ -99,8 +99,24 @@ destination's, then the app restarts the engine with the new save (same world id
 - Flora: `TerrainGenerator.placeFlora` (deterministic, cross-chunk like trees, sparse to keep meshes small).
   New emissive blocks feed the light propagation (conduits 12, reactor 15, beacon 14, glowcap 9, ember crystal 10).
 
+## v0.4 additions
+- **Account profiles** (`store.ts → profiles` table, migration #2): `{ progression, credits }` per account, shared by all
+  rooms. The room awards XP/credits on kills (`Room.reward`) and operations, validates `rank_ability` / `upgrade_weapon`,
+  and uses ability ranks and weapon levels when validating combat. Profiles join the 5 s write-through flush. Guests get
+  an in-memory profile. The client keeps suit choice/looks locally and takes everything else from `progress` messages.
+- **Squad operations** (`apps/server/src/squadops.ts`): the same `operations.ts` state machine and `structures.ts`
+  builders, run by the server. Structures are stamped once and sent as a batched `blocks` message; enemies are server
+  creatures; the nearest living member drives objective checks; the op fails only if everyone is down; waves grow with
+  squad size; every member is rewarded. HUD state is broadcast as `op` (2 Hz) including the escort captive and boss HP.
+- **Citadel / research complex** (`structures.ts`): `buildCitadel` (41×41, 3 tiers, power cores → siege objective via
+  `OpTickInput.coreDestroyed`), `buildResearchComplex` (walk-in interior lit by its own lamps through block-light propagation).
+- **Boss intros**: `CreatureState.introT` freezes the boss (in both sims); the client plays a 3.2 s letterboxed orbit with a
+  voxel-raycast camera pull-in and an original synthesized sting; skippable by click/tap/any action.
+- **Gamepad** (`input.ts → GamepadInput`): polled each frame via the standard Gamepad API, feeding the same `InputState`
+  used by keyboard and touch, so no gameplay code is controller-specific.
+
 ## Networking
-JSON over WebSocket (`protocol.ts`, `PROTOCOL_VERSION` 3; adds `loadout`, `ability`, `fx`, `look`, `exo`, projectile snapshots). Server: 10 Hz player + creature snapshots; client sends
+JSON over WebSocket (`protocol.ts`, `PROTOCOL_VERSION` 4; adds `loadout`, `ability`, `fx`, `look`, `exo`, projectile snapshots, `progress`, `rank_ability`, `upgrade_weapon`, `op_*`, `op`, `blocks`). Server: 10 Hz player + creature snapshots; client sends
 movement at 10 Hz. Validation: reach, block existence, inventory ownership, placement rules, movement speed,
 weapon ownership/cooldown/ammo, trade contents, ability ownership/energy/cooldown. Movement limits allow parkour speeds and a one-off burst after a validated dash/blink; anything faster is still corrected. Limits: 12 edits/s token bucket, 40 msgs/s, 4 KB messages,
 8 players/room, max rooms, sanitised names/chat, optional origin allow-list, 25 s ping/pong keep-alive.
