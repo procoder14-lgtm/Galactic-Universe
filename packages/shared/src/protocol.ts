@@ -12,7 +12,7 @@ export interface PlayerState {
 }
 
 export type ClientMessage =
-  | { t: 'join'; name: string; room: string; protocol: number }
+  | { t: 'join'; name: string; room: string; protocol: number; token?: string }
   | { t: 'move'; pos: Vec3; yaw: number; pitch: number; seq: number }
   | { t: 'break'; x: number; y: number; z: number; seq: number }
   | { t: 'place'; x: number; y: number; z: number; item: string; seq: number }

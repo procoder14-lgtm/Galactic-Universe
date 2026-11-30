@@ -12,7 +12,7 @@ export class NetClient {
   private closedByUser = false;
   seq = 1;
 
-  constructor(readonly url: string, readonly name: string, readonly room: string) {}
+  constructor(readonly url: string, readonly name: string, readonly room: string, readonly token?: string) {}
 
   connect() {
     this.closedByUser = false;
@@ -28,7 +28,7 @@ export class NetClient {
     ws.onopen = () => {
       this.retries = 0;
       this.setStatus('connected');
-      this.send({ t: 'join', name: this.name, room: this.room, protocol: PROTOCOL_VERSION });
+      this.send({ t: 'join', name: this.name, room: this.room, protocol: PROTOCOL_VERSION, token: this.token });
     };
     ws.onmessage = (e) => {
       try { this.onMessage?.(JSON.parse(e.data as string) as ServerMessage); } catch { /* ignore malformed */ }

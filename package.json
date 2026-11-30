@@ -2,7 +2,7 @@
   "name": "galactic-universe",
   "private": true,
   "version": "0.1.0",
-  "description": "GALACTIC UNIVERSE — browser-based voxel sandbox across a connected galaxy",
+  "description": "GALACTIC UNIVERSE \u2014 browser-based voxel sandbox across a connected galaxy",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@10.28.0",
@@ -19,7 +19,8 @@
     "test:e2e": "pnpm --filter @galactic/web test:e2e",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:pg": "TEST_DATABASE_URL=${TEST_DATABASE_URL:-postgres://postgres@localhost:5432/galactic_test} vitest run apps/server"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

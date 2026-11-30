@@ -3,7 +3,8 @@ import {
   type ClientMessage, type PlanetId, type PlayerState, type ServerMessage, type Vec3,
 } from '@galactic/shared';
 import { Block, RECIPES, itemDef } from '@galactic/shared';
-import { Inventory, World, craft, tryBreak, tryPlace, worldToChunk, type ActorState } from '@galactic/game-core';
+import { Inventory, World, chunkKey, craft, tryBreak, tryPlace, worldToChunk, type ActorState } from '@galactic/game-core';
+import type { PlayerRecord } from './store.js';
 
 export interface Connection {
   send(msg: ServerMessage): void;
@@ -13,6 +14,8 @@ export interface Connection {
 interface ServerPlayer {
   id: string;
   name: string;
+  /** Registered account id, or null for guests (guests are not persisted across restarts). */
+  accountId: string | null;
   conn: Connection;
   pos: Vec3;
   yaw: number;
@@ -25,12 +28,15 @@ interface ServerPlayer {
 }
 
 export interface RoomSnapshot {
-  version: 1;
+  version?: 1;
   seed: number;
   planet: PlanetId;
   edits: Record<string, number[]>;
-  inventories: Record<string, ReturnType<Inventory['snapshot']>>;
+  inventories?: Record<string, ReturnType<Inventory['snapshot']>>;
+  state?: Record<string, unknown>;
 }
+
+export interface Identity { accountId: string; name: string; record: PlayerRecord | null }
 
 const STARTER_KIT: [string, number][] = [['stone_pick', 1], ['planks', 32], ['glass', 16], ['lamp', 8], ['bread', 4]];
 const MAX_EDITS_PER_SEC = 12;
@@ -45,6 +51,10 @@ export class Room {
   private savedInventories: Record<string, ReturnType<Inventory['snapshot']>> = {};
   private nextId = 1;
   dirty = false;
+  /** Chunks whose edits changed since the last flush to the store. */
+  readonly dirtyChunks = new Set<string>();
+  /** Account records of players who left since the last flush. */
+  private leftRecords: [string, PlayerRecord][] = [];
 
   constructor(
     readonly name: string,
@@ -58,13 +68,17 @@ export class Room {
       this.world.importEdits(snapshot.edits);
       this.savedInventories = snapshot.inventories ?? {};
     }
+    this.world.onBlockChanged = (x, _y, z) => {
+      this.dirty = true;
+      this.dirtyChunks.add(chunkKey(worldToChunk(x), worldToChunk(z)));
+    };
   }
 
   get isFull() {
     return this.players.size >= MAX_PLAYERS_PER_ROOM;
   }
 
-  join(conn: Connection, rawName: string, protocol: number): ServerPlayer | null {
+  join(conn: Connection, rawName: string, protocol: number, identity?: Identity): ServerPlayer | null {
     if (protocol !== PROTOCOL_VERSION) {
       conn.send({ t: 'error', message: 'Game version mismatch — please refresh to update.' });
       conn.close(4001, 'protocol');
@@ -75,14 +89,24 @@ export class Room {
       conn.close(4002, 'full');
       return null;
     }
-    const name = sanitizeName(rawName);
-    const spawn = this.world.findSpawn();
+    if (identity && [...this.players.values()].some((pl) => pl.accountId === identity.accountId)) {
+      // Same account connecting twice (e.g. a second tab): drop the older connection.
+      const old = [...this.players.values()].find((pl) => pl.accountId === identity.accountId)!;
+      old.conn.send({ t: 'error', message: 'You joined from another device or tab.' });
+      old.conn.close(4004, 'replaced');
+      this.leave(old.id);
+    }
+    // Guests are labelled so they cannot impersonate registered players.
+    const name = identity ? identity.name : `${sanitizeName(rawName)}·guest`.slice(0, 22);
+    let spawn = this.world.findSpawn();
     const inv = new Inventory();
-    const saved = this.savedInventories[name];
+    const rec = identity?.record;
+    const saved = identity ? rec?.inventory : this.savedInventories[name];
     if (saved) inv.load(saved);
     else for (const [item, n] of STARTER_KIT) inv.add(item, n);
+    if (rec?.pos && [rec.pos.x, rec.pos.y, rec.pos.z].every(Number.isFinite)) spawn = { ...rec.pos };
     const p: ServerPlayer = {
-      id: `p${this.nextId++}`, name, conn, pos: { ...spawn }, yaw: 0, pitch: 0, lastMoveAt: this.now(),
+      id: `p${this.nextId++}`, name, accountId: identity?.accountId ?? null, conn, pos: { ...spawn }, yaw: 0, pitch: 0, lastMoveAt: this.now(),
       inventory: inv, editTokens: MAX_EDITS_PER_SEC, lastTokenAt: this.now(),
     };
     this.players.set(p.id, p);
@@ -106,7 +130,8 @@ export class Room {
   leave(id: string) {
     const p = this.players.get(id);
     if (!p) return;
-    this.savedInventories[p.name] = p.inventory.snapshot();
+    if (p.accountId) this.leftRecords.push([p.accountId, this.record(p)]);
+    else this.savedInventories[p.name] = p.inventory.snapshot();
     this.players.delete(id);
     this.dirty = true;
     this.broadcast({ t: 'player_leave', id });
@@ -230,13 +255,39 @@ export class Room {
     for (const key of this.world.chunks.keys()) if (!keep.has(key)) this.world.chunks.delete(key);
   }
 
-  tick() {
+  /** Room state saved alongside chunk edits (crops, creatures…); filled by later systems. */
+  persistentState(): Record<string, unknown> | undefined {
+    return undefined;
+  }
+
+  tick(_dt = 0.1) {
     if (this.players.size === 0) return;
     this.broadcast({ t: 'players', players: [...this.players.values()].map(publicState) });
   }
 
   broadcast(msg: ServerMessage, except?: string) {
     for (const p of this.players.values()) if (p.id !== except) p.conn.send(msg);
+  }
+
+  private record(p: ServerPlayer): PlayerRecord {
+    return { inventory: p.inventory.snapshot(), pos: { ...p.pos } };
+  }
+
+  /** Everything that must be written to the store since the last call. */
+  takeDirty(): { chunks: [string, number[]][]; players: [string, PlayerRecord][] } {
+    const all = this.world.exportEdits();
+    const chunks: [string, number[]][] = [...this.dirtyChunks].map((k) => [k, all[k] ?? []]);
+    this.dirtyChunks.clear();
+    const players: [string, PlayerRecord][] = [...this.leftRecords];
+    this.leftRecords = [];
+    for (const pl of this.players.values()) if (pl.accountId) players.push([pl.accountId, this.record(pl)]);
+    this.dirty = false;
+    return { chunks, players };
+  }
+
+  hasAccount(accountId: string) {
+    for (const p of this.players.values()) if (p.accountId === accountId) return true;
+    return false;
   }
 
   snapshot(): RoomSnapshot {
@@ -264,7 +315,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   try {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return null;
-    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat'].includes(m.t)) return null;
+    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'use', 'attack', 'trade'].includes(m.t)) return null;
     return m as ClientMessage;
   } catch {
     return null;

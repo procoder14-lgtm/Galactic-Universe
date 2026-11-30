@@ -1,55 +1,73 @@
 import { createServer } from 'node:http';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { PlanetId, ServerMessage } from '@galactic/shared';
 import { seedFromString } from '@galactic/game-core';
-import { Room, parseClientMessage, type RoomSnapshot } from './room.js';
+import { Room, parseClientMessage, type Identity } from './room.js';
+import { createStore, type Store } from './store.js';
+import { Auth, handleApi } from './auth.js';
 
 const PORT = Number(process.env.PORT ?? 2567);
-const DATA_DIR = process.env.DATA_DIR ?? join(process.cwd(), 'data');
 /** Comma-separated list of allowed browser origins; empty = allow all (development). */
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 20);
+/** How often dirty chunks and player records are written to the store (write-through). */
+const FLUSH_MS = Number(process.env.FLUSH_MS ?? 5000);
 const MAX_MSG_BYTES = 4096;
 const MAX_MSGS_PER_SEC = 40;
 
+const store: Store = createStore();
+const auth = new Auth(store);
 const rooms = new Map<string, Room>();
+const loading = new Map<string, Promise<Room | null>>();
 
-const roomFile = (name: string) => join(DATA_DIR, `${name}.json`);
+const PLANETS: PlanetId[] = ['verdania', 'rubra', 'glacius', 'umbra'];
 
-async function getRoom(name: string): Promise<Room | null> {
+function getRoom(name: string): Promise<Room | null> {
   const existing = rooms.get(name);
-  if (existing) return existing;
-  if (rooms.size >= MAX_ROOMS) return null;
-  let snap: RoomSnapshot | undefined;
-  try {
-    snap = JSON.parse(await readFile(roomFile(name), 'utf8')) as RoomSnapshot;
-  } catch { /* new room */ }
-  const planets: PlanetId[] = ['verdania', 'rubra', 'glacius', 'umbra'];
-  const planet = planets[Math.abs(seedFromString(name)) % planets.length];
-  const room = new Room(name, seedFromString(`room:${name}`), planet, snap);
-  rooms.set(name, room);
-  return rooms.get(name)!;
+  if (existing) return Promise.resolve(existing);
+  const pending = loading.get(name);
+  if (pending) return pending; // two players joining a cold room at once share one load
+  if (rooms.size >= MAX_ROOMS) return Promise.resolve(null);
+  const p = (async () => {
+    let rec = await store.loadRoom(name);
+    if (!rec) {
+      const seed = seedFromString(`room:${name}`);
+      const planet = PLANETS[Math.abs(seedFromString(name)) % PLANETS.length];
+      await store.createRoom(name, seed, planet);
+      rec = { seed, planet, edits: {}, state: {} };
+    }
+    const room = new Room(name, rec.seed, rec.planet, { seed: rec.seed, planet: rec.planet, edits: rec.edits, state: rec.state });
+    rooms.set(name, room);
+    return room;
+  })().finally(() => loading.delete(name));
+  loading.set(name, p);
+  return p;
 }
 
-async function persist(room: Room) {
-  if (!room.dirty) return;
-  room.dirty = false;
-  await mkdir(DATA_DIR, { recursive: true });
-  const tmp = roomFile(room.name) + '.tmp';
-  await writeFile(tmp, JSON.stringify(room.snapshot()));
-  await rename(tmp, roomFile(room.name)); // atomic replace: a crash never leaves a half-written file
+async function flush(room: Room) {
+  const { chunks, players } = room.takeDirty();
+  if (chunks.length) await store.saveChunks(room.name, chunks);
+  if (players.length) await store.savePlayers(room.name, players);
+  const state = room.persistentState?.();
+  if (state) await store.saveRoomState(room.name, state);
+}
+
+function presence(accountId: string) {
+  for (const r of rooms.values()) if (r.hasAccount(accountId)) return { room: r.name };
+  return { room: null };
 }
 
 const http = createServer((req, res) => {
-  if (req.url === '/health') {
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.players.size, 0) }));
-    return;
-  }
-  res.writeHead(200, { 'content-type': 'text/plain' });
-  res.end('GALACTIC UNIVERSE multiplayer server. Connect via WebSocket at /ws');
+  handleApi(req, res, auth, store, presence, ALLOWED_ORIGINS).then((handled) => {
+    if (handled) return;
+    if (req.url === '/health') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, storage: store.kind, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.players.size, 0) }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end('GALACTIC UNIVERSE multiplayer server. Connect via WebSocket at /ws');
+  }).catch((e) => { console.error(e); res.writeHead(500); res.end(); });
 });
 
 const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: MAX_MSG_BYTES });
@@ -66,20 +84,41 @@ wss.on('connection', (ws: WebSocket, req) => {
   };
   let room: Room | null = null;
   let playerId: string | null = null;
+  let joining = false;
   let budget = MAX_MSGS_PER_SEC;
   const refill = setInterval(() => (budget = MAX_MSGS_PER_SEC), 1000);
+  // Keep-alive so idle proxies don't drop the socket (also counts as traffic for free hosts).
+  let alive = true;
+  ws.on('pong', () => (alive = true));
+  const ping = setInterval(() => { if (!alive) ws.terminate(); alive = false; ws.ping(); }, 25_000);
 
   ws.on('message', async (data) => {
     if (--budget < 0) return; // drop flood traffic silently
     const msg = parseClientMessage(data.toString());
     if (!msg) return;
     if (msg.t === 'join') {
-      if (room) return;
-      const roomName = String(msg.room ?? 'lobby').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) || 'lobby';
-      const r = await getRoom(roomName);
-      if (!r) { conn.send({ t: 'error', message: 'Server is at capacity, try later.' }); ws.close(); return; }
-      const p = r.join(conn, msg.name, msg.protocol);
-      if (p) { room = r; playerId = p.id; }
+      if (room || joining) return;
+      joining = true;
+      try {
+        const roomName = String(msg.room ?? 'lobby').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 24) || 'lobby';
+        const r = await getRoom(roomName);
+        if (!r) { conn.send({ t: 'error', message: 'Server is at capacity, try later.' }); ws.close(); return; }
+        let identity: Identity | undefined;
+        if (msg.token) {
+          const acc = await auth.verify(msg.token);
+          if (!acc) { conn.send({ t: 'error', message: 'Your login expired — please log in again.' }); ws.close(4005, 'auth'); return; }
+          identity = { accountId: acc.id, name: acc.name, record: await store.loadPlayer(roomName, acc.id) };
+        }
+        if (ws.readyState !== ws.OPEN) return;
+        const p = r.join(conn, msg.name, msg.protocol, identity);
+        if (p) { room = r; playerId = p.id; }
+      } catch (e) {
+        console.error('[join]', e);
+        conn.send({ t: 'error', message: 'Could not join (server storage error). Please try again.' });
+        ws.close();
+      } finally {
+        joining = false;
+      }
       return;
     }
     if (room && playerId) room.handle(playerId, msg);
@@ -87,25 +126,42 @@ wss.on('connection', (ws: WebSocket, req) => {
 
   ws.on('close', () => {
     clearInterval(refill);
-    if (room && playerId) room.leave(playerId);
+    clearInterval(ping);
+    if (room && playerId) {
+      room.leave(playerId);
+      flush(room).catch((e) => console.error('[flush on leave]', e));
+    }
   });
 });
 
-setInterval(() => { for (const r of rooms.values()) r.tick(); }, 100);
-setInterval(() => {
-  for (const r of rooms.values()) {
-    r.gcChunks();
-    persist(r).catch((e) => console.error('save failed', e));
-    if (r.players.size === 0 && !r.dirty) rooms.delete(r.name);
+setInterval(() => { for (const r of rooms.values()) r.tick(1 / 10); }, 100);
+let flushing = false;
+setInterval(async () => {
+  if (flushing) return;
+  flushing = true;
+  try {
+    for (const r of rooms.values()) {
+      await flush(r).catch((e) => console.error('[flush]', e.message));
+      if (r.players.size === 0 && r.dirtyChunks.size === 0) rooms.delete(r.name);
+    }
+  } finally {
+    flushing = false;
   }
-}, 30_000);
+}, FLUSH_MS);
+setInterval(() => { for (const r of rooms.values()) r.gcChunks(); }, 30_000);
 
-async function shutdown() {
-  console.log('Saving rooms before exit…');
-  await Promise.all([...rooms.values()].map((r) => persist(r).catch(() => {})));
+async function shutdown(sig: string) {
+  console.log(`${sig}: saving rooms before exit…`);
+  await Promise.all([...rooms.values()].map((r) => flush(r).catch((e) => console.error(e))));
+  await store.close().catch(() => {});
   process.exit(0);
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
-http.listen(PORT, () => console.log(`GALACTIC UNIVERSE server listening on :${PORT} (ws path /ws)`));
+store.init().then(() => {
+  http.listen(PORT, () => console.log(`GALACTIC UNIVERSE server on :${PORT} (ws /ws, storage: ${store.kind})`));
+}).catch((e) => {
+  console.error('Could not initialise storage:', e.message);
+  process.exit(1);
+});
