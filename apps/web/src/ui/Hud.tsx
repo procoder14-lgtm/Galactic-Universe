@@ -20,7 +20,7 @@ export function Hud({ hud, game, settings }: { hud: HudState; game: Game; settin
         {hud.online && <span className={`chip ${hud.online.status}`}>● {hud.online.status === 'connected' ? `Online · ${hud.online.players} player${hud.online.players === 1 ? '' : 's'}` : hud.online.status}</span>}
         <span className="chip">{hud.timeLabel} · {hud.weather}{hud.mode === 'creative' ? ' · Creative' : ''}{hud.flying ? ' · Flying' : ''}</span>
         {settings.showStats && (
-          <span className="chip mono">{hud.fps} FPS · res {Math.round(hud.renderScale * 100)}% · {hud.stats.chunks} chunks · {(hud.stats.triangles / 1000).toFixed(0)}k tris · {hud.stats.drawCalls} draws · {hud.pos.join(', ')}</span>
+          <span className="chip mono">{hud.fps} FPS · res {Math.round(hud.renderScale * 100)}% · {hud.stats.chunks} chunks · {(hud.stats.triangles / 1000).toFixed(0)}k tris · {hud.stats.drawCalls} draws · {hud.stats.lodTiles} LOD · {hud.pos.join(', ')}</span>
         )}
       </div>
       {hud.target && <div className="target-name">{hud.target}</div>}

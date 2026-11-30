@@ -61,3 +61,18 @@ describe('voxel lighting', () => {
   });
 });
 void CHUNK_SIZE;
+
+import { buildLodTile } from './lod.js';
+import { TerrainGenerator } from './terrain.js';
+describe('distant LOD tiles', () => {
+  it('match the terrain height function and face upward', () => {
+    const gen = new TerrainGenerator(5, 'verdania');
+    const t = buildLodTile(gen, 128, -256, 128, 8);
+    const n = 17;
+    expect(t.positions.length).toBe(n * n * 3);
+    expect(t.indices.length).toBe(16 * 16 * 6);
+    const h = gen.heightAt(128 + 8 * 3, -256 + 8 * 2);
+    expect(t.positions[(3 + 2 * n) * 3 + 1]).toBe(Math.max(h, 32) + 1);
+    for (let k = 1; k < t.normals.length; k += 3) expect(t.normals[k]).toBeGreaterThan(0);
+  });
+});

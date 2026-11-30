@@ -13,6 +13,7 @@ import { AudioFx } from './audio';
 import { CreatureSystem } from './creatures';
 import { Particles, Sky, Weather, makeDetailTexture } from './effects';
 import { applyVoxelLighting } from './lighting';
+import { LodManager } from './lod';
 import { InputState, attachKeyboardMouse } from './input';
 import { DynamicResolution, PRESETS, type QualityPreset } from './quality';
 import type { NetClient } from './net';
@@ -33,6 +34,7 @@ export interface Settings {
   name: string;
   serverUrl: string;
   uiScale: number;
+  distantTerrain: boolean;
 }
 
 export interface ChatLine { from: string; text: string; at: number }
@@ -56,7 +58,7 @@ export interface Hud {
   nearStation: boolean;
   timeLabel: string;
   weather: string;
-  stats: { chunks: number; triangles: number; drawCalls: number };
+  stats: { chunks: number; triangles: number; drawCalls: number; lodTiles: number };
   online: { status: string; players: number } | null;
   chat: ChatLine[];
   underwater: boolean;
@@ -90,6 +92,7 @@ export class Game {
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private chunks: ChunkManager;
+  private lod: LodManager;
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private sky: Sky;
@@ -137,6 +140,7 @@ export class Game {
   private myId: string | null = null;
   private wasInWater = false;
   private lightUniforms = { uNight: { value: 0 } };
+  private lastFogWeather = 0;
 
   constructor(private canvas: HTMLCanvasElement, private opts: GameOptions) {
     const { save, settings } = opts;
@@ -158,8 +162,7 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.08, 1000);
     const skyColor = new THREE.Color(planet.sky);
     this.scene.background = skyColor;
-    const fogFar = q.renderDistance * 16;
-    this.scene.fog = new THREE.Fog(planet.fog, fogFar * 0.55, fogFar * 0.95);
+    this.scene.fog = new THREE.Fog(planet.fog, 1, 2);
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a8070, 1.6);
     this.sun = new THREE.DirectionalLight(planet.sunColor, 1.6);
@@ -195,6 +198,9 @@ export class Game {
     }
     this.chunks = new ChunkManager(this.world, materials, q.renderDistance, Math.min(q.workers, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)), q.shadows);
     this.scene.add(this.chunks.group);
+    this.lod = new LodManager(this.chunks, settings.distantTerrain === false ? 0 : q.lodRadius, q.lodStep);
+    this.scene.add(this.lod.group);
+    this.applyFog();
 
     this.sky = new Sky(skyColor.clone(), q.clouds, q.stars);
     this.scene.add(this.sky.stars, this.sky.clouds);
@@ -238,7 +244,7 @@ export class Game {
       loading: true, loadingProgress: 0, vitals: { ...this.vitals }, mode: this.mode, inventory: this.inventory.snapshot(),
       selected: this.inventory.selected, camera: 'first', flying: false, fps: 0, renderScale: 1, pos: [0, 0, 0], target: null,
       breakProgress: 0, toasts: [], dead: false, nearStation: false, timeLabel: '', weather: 'Clear',
-      stats: { chunks: 0, triangles: 0, drawCalls: 0 }, online: opts.net ? { status: 'connected', players: this.remotes.size + 1 } : null,
+      stats: { chunks: 0, triangles: 0, drawCalls: 0, lodTiles: 0 }, online: opts.net ? { status: 'connected', players: this.remotes.size + 1 } : null,
       chat: [], underwater: false,
     };
 
@@ -289,6 +295,7 @@ export class Game {
     // The network client is owned by the App session (closed on quit), not by the engine.
     this.opts.net && (this.opts.net.client.onMessage = this.opts.net.client.onStatus = undefined);
     this.chunks.dispose();
+    this.lod.dispose();
     this.creatures?.dispose();
     this.avatar.dispose();
     for (const r of this.remotes.values()) r.avatar.dispose();
@@ -360,13 +367,25 @@ export class Game {
     this.camera.updateProjectionMatrix();
     this.audio.setVolume(s.volume);
     this.chunks.setRadius(q.renderDistance);
-    const fogFar = q.renderDistance * 16;
-    (this.scene.fog as THREE.Fog).near = fogFar * 0.55;
-    (this.scene.fog as THREE.Fog).far = fogFar * 0.95;
+    this.lod.setRadius(s.distantTerrain === false ? 0 : q.lodRadius, q.lodStep);
+    this.applyFog();
     this.dynRes.target = s.fpsCap30 ? 30 : q.targetFps;
     this.dynRes.max = 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.maxPixelRatio) * this.dynRes.scale);
     if (this.creatures) this.creatures.max = q.creatures;
+  }
+
+  /** Fog hides the far edge: the detailed area without LOD, or the LOD ring when enabled. */
+  private applyFog(weather = 0) {
+    const q = PRESETS[this.opts.settings.quality];
+    const detail = q.renderDistance * 16;
+    const fog = this.scene.fog as THREE.Fog;
+    const far = this.lod.radius > 0 ? this.lod.radius * 0.95 : detail * 0.95;
+    const near = this.lod.radius > 0 ? detail * 0.7 : detail * 0.55;
+    fog.far = far * (1 - weather * 0.55);
+    fog.near = near * (1 - weather * 0.6);
+    this.camera.far = Math.max(300, far + 50);
+    this.camera.updateProjectionMatrix();
   }
 
   // ───────────────────────── actions from UI / keys ─────────────────────────
@@ -614,6 +633,7 @@ export class Game {
     }
     this.updateLighting();
     this.chunks.update(this.body.x, this.body.z, PRESETS[this.opts.settings.quality].meshBudgetMs);
+    this.lod.update(this.body.x, this.body.z);
     this.updateCamera(dt);
 
     // Crops
@@ -932,11 +952,9 @@ export class Game {
     this.sun.intensity = 1.8 * d * (this.weather?.raining ? 0.5 : 1);
     this.hemi.intensity = 0.45 + 1.35 * d;
     this.lightUniforms.uNight.value = 1 - d;
-    if (this.weather) {
-      const fog = this.scene.fog as THREE.Fog;
-      const base = PRESETS[this.opts.settings.quality].renderDistance * 16;
-      fog.far = base * (0.95 - this.weather.intensity * 0.4);
-      fog.near = base * (0.55 - this.weather.intensity * 0.4);
+    if (this.weather && Math.abs(this.weather.intensity - this.lastFogWeather) > 0.02) {
+      this.lastFogWeather = this.weather.intensity;
+      this.applyFog(this.weather.intensity);
     }
     const underwater = this.world.getBlock(Math.floor(this.camera.position.x), Math.floor(this.camera.position.y), Math.floor(this.camera.position.z)) === Block.Water;
     if (underwater !== this.hud.underwater) { this.hud.underwater = underwater; this.emit(); }
@@ -991,7 +1009,7 @@ export class Game {
       nearStation: this.isNearStation(),
       timeLabel: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
       weather: this.weather?.raining ? (PLANETS[this.world.planet].id === 'glacius' ? 'Snow' : 'Rain') : 'Clear',
-      stats: { chunks: st.chunks, triangles: st.triangles, drawCalls: this.renderer.info.render.calls },
+      stats: { chunks: st.chunks, triangles: st.triangles, drawCalls: this.renderer.info.render.calls, lodTiles: this.lod.tileCount },
     } satisfies Partial<Hud>);
     this.emit();
   }

@@ -26,6 +26,7 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
         {heavyOnWeak && <p className="warn">This device may struggle with {settings.quality}. Shadows and long view distances use a lot of memory — if the game reloads or stutters, choose Low.</p>}
         {!device.webgl2 && <p className="warn">WebGL 2 is not available in this browser; the game cannot render here.</p>}
         {q.antialias && <p className="hint">Anti-aliasing changes apply the next time you open a world.</p>}
+        <label className="toggle"><input type="checkbox" checked={settings.distantTerrain} onChange={(e) => set('distantTerrain', e.target.checked)} /> Distant terrain (low-detail horizon out to {q.lodRadius} blocks)</label>
         <label className="toggle"><input type="checkbox" checked={settings.fpsCap30} onChange={(e) => set('fpsCap30', e.target.checked)} /> Cap at 30 FPS (saves battery, keeps tablets cool)</label>
         <label className="toggle"><input type="checkbox" checked={settings.showStats} onChange={(e) => set('showStats', e.target.checked)} /> Show performance stats</label>
         <label className="range">Field of view <span>{settings.fov}°</span>

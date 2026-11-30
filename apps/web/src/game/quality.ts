@@ -2,6 +2,9 @@ export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface QualitySettings {
   renderDistance: number; // chunks
+  /** Distant heightfield terrain radius in blocks (0 = off) and its sample spacing. */
+  lodRadius: number;
+  lodStep: number;
   maxPixelRatio: number;
   shadows: boolean;
   shadowMapSize: number;
@@ -17,10 +20,10 @@ export interface QualitySettings {
 }
 
 export const PRESETS: Record<QualityPreset, QualitySettings> = {
-  low: { renderDistance: 3, maxPixelRatio: 1, shadows: false, shadowMapSize: 0, antialias: false, particles: 24, clouds: false, stars: true, weather: false, creatures: 3, targetFps: 30, workers: 2, meshBudgetMs: 3 },
-  medium: { renderDistance: 5, maxPixelRatio: 1.25, shadows: false, shadowMapSize: 0, antialias: false, particles: 80, clouds: true, stars: true, weather: true, creatures: 6, targetFps: 60, workers: 2, meshBudgetMs: 4 },
-  high: { renderDistance: 7, maxPixelRatio: 1.5, shadows: true, shadowMapSize: 1024, antialias: true, particles: 160, clouds: true, stars: true, weather: true, creatures: 8, targetFps: 60, workers: 2, meshBudgetMs: 6 },
-  ultra: { renderDistance: 9, maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, antialias: true, particles: 300, clouds: true, stars: true, weather: true, creatures: 12, targetFps: 60, workers: 3, meshBudgetMs: 8 },
+  low: { renderDistance: 3, lodRadius: 192, lodStep: 8, maxPixelRatio: 1, shadows: false, shadowMapSize: 0, antialias: false, particles: 24, clouds: false, stars: true, weather: false, creatures: 3, targetFps: 30, workers: 2, meshBudgetMs: 3 },
+  medium: { renderDistance: 5, lodRadius: 288, lodStep: 8, maxPixelRatio: 1.25, shadows: false, shadowMapSize: 0, antialias: false, particles: 80, clouds: true, stars: true, weather: true, creatures: 6, targetFps: 60, workers: 2, meshBudgetMs: 4 },
+  high: { renderDistance: 7, lodRadius: 384, lodStep: 4, maxPixelRatio: 1.5, shadows: true, shadowMapSize: 1024, antialias: true, particles: 160, clouds: true, stars: true, weather: true, creatures: 8, targetFps: 60, workers: 2, meshBudgetMs: 6 },
+  ultra: { renderDistance: 9, lodRadius: 512, lodStep: 4, maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, antialias: true, particles: 300, clouds: true, stars: true, weather: true, creatures: 12, targetFps: 60, workers: 3, meshBudgetMs: 8 },
 };
 
 export interface DeviceProfile {

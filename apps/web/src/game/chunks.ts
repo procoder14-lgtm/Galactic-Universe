@@ -55,8 +55,26 @@ export class ChunkManager {
     this.workers[i].postMessage(msg, transfer);
   }
 
+  /** Run a LOD job on the shared worker pool (keeps one pool → bounded memory and threads). */
+  requestLod(x0: number, z0: number, size: number, step: number, cb: (m: import('@galactic/game-core').LodMesh) => void) {
+    const id = this.nextId++;
+    this.lodCallbacks.set(id, cb);
+    this.post({ type: 'lod', id, seed: this.world.seed, planet: this.world.planet, x0, z0, size, step });
+  }
+
+  /** Jobs still queued in workers (LOD waits until chunk work is light). */
+  get inflight() { return this.busy.reduce((a, b) => a + b, 0); }
+
+  private lodCallbacks = new Map<number, (m: import('@galactic/game-core').LodMesh) => void>();
+
   private onWorkerMessage(i: number, msg: WorkerResponse) {
     this.busy[i]--;
+    if (msg.type === 'lod') {
+      const cb = this.lodCallbacks.get(msg.id);
+      this.lodCallbacks.delete(msg.id);
+      cb?.(msg.mesh);
+      return;
+    }
     if (msg.type === 'gen') {
       const key = chunkKey(msg.cx, msg.cz);
       if (!this.requested.has(key)) return; // unloaded while generating

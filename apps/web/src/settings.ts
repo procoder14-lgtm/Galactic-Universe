@@ -18,6 +18,7 @@ export function defaultSettings(): Settings {
     name: `Explorer${Math.floor(Math.random() * 900 + 100)}`,
     serverUrl: '',
     uiScale: 1,
+    distantTerrain: true,
   };
 }
 
