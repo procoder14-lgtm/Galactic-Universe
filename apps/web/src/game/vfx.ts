@@ -1,0 +1,101 @@
+import * as THREE from 'three';
+
+/**
+ * Lightweight glowing effects (additive, unlit, pooled lifetimes) for abilities and combat.
+ * Everything is simple geometry so it stays cheap on low-end GPUs — no post-processing.
+ */
+interface Fx { obj: THREE.Object3D; life: number; max: number; update: (k: number) => void }
+
+export class Vfx {
+  readonly group = new THREE.Group();
+  private list: Fx[] = [];
+  private ringGeo = new THREE.RingGeometry(0.85, 1, 48);
+  private sphereGeo = new THREE.SphereGeometry(1, 20, 14);
+  private boltGeo = new THREE.SphereGeometry(0.16, 8, 6);
+  private bolts = new Map<number, THREE.Mesh>();
+  private boltMat = new THREE.MeshBasicMaterial({ color: 0xff5a4a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
+
+  private mat(color: number, opacity = 0.8) {
+    return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  }
+
+  private add(obj: THREE.Object3D, life: number, update: (k: number) => void) {
+    this.group.add(obj);
+    this.list.push({ obj, life, max: life, update });
+  }
+
+  /** Expanding ground ring (slam, pulse, warden shockwave). */
+  ring(x: number, y: number, z: number, radius: number, color: number, life = 0.45) {
+    const m = new THREE.Mesh(this.ringGeo, this.mat(color));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, y + 0.15, z);
+    this.add(m, life, (k) => { m.scale.setScalar(0.3 + radius * (1 - k)); (m.material as THREE.MeshBasicMaterial).opacity = k * 0.9; });
+  }
+
+  /** Expanding sphere burst. */
+  burst(x: number, y: number, z: number, radius: number, color: number, life = 0.35) {
+    const m = new THREE.Mesh(this.sphereGeo, this.mat(color, 0.3));
+    m.position.set(x, y, z);
+    // Big bursts are fainter so they never white-out the screen when the camera is inside them.
+    const peak = radius > 3 ? 0.14 : 0.35;
+    this.add(m, life, (k) => { m.scale.setScalar(0.2 + radius * (1 - k)); (m.material as THREE.MeshBasicMaterial).opacity = k * peak; });
+  }
+
+  /** Streak between two points (dash trail, blink, tracers). */
+  streak(a: THREE.Vector3, b: THREE.Vector3, color: number, life = 0.3, width = 0.25) {
+    const len = a.distanceTo(b);
+    if (len < 0.01) return;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(width, width, len), this.mat(color, 0.7));
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.lookAt(b);
+    this.add(m, life, (k) => { (m.material as THREE.MeshBasicMaterial).opacity = k * 0.7; m.scale.x = m.scale.y = k; });
+  }
+
+  /** Bubble that follows a target while `active()` returns true (barrier). */
+  bubble(target: () => THREE.Vector3, color: number, active: () => boolean) {
+    const m = new THREE.Mesh(this.sphereGeo, this.mat(color, 0.18));
+    m.scale.set(0.9, 1.15, 0.9);
+    this.add(m, 9999, () => {
+      m.position.copy(target()).add(new THREE.Vector3(0, 0.95, 0));
+      if (!active()) this.kill(m);
+    });
+  }
+
+  private kill(obj: THREE.Object3D) {
+    const f = this.list.find((x) => x.obj === obj);
+    if (f) f.life = 0;
+  }
+
+  /** Enemy projectiles (positions from the sim or server). */
+  syncBolts(list: { id: number; x: number; y: number; z: number }[]) {
+    const seen = new Set<number>();
+    for (const p of list) {
+      seen.add(p.id);
+      let m = this.bolts.get(p.id);
+      if (!m) { m = new THREE.Mesh(this.boltGeo, this.boltMat); this.bolts.set(p.id, m); this.group.add(m); }
+      m.position.set(p.x, p.y, p.z);
+    }
+    for (const [id, m] of this.bolts) if (!seen.has(id)) { this.group.remove(m); this.bolts.delete(id); }
+  }
+
+  update(dt: number) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const f = this.list[i];
+      f.life -= dt;
+      const k = Math.max(0, f.life / f.max);
+      if (f.life <= 0) {
+        this.group.remove(f.obj);
+        const m = f.obj as THREE.Mesh;
+        if (m.geometry !== this.ringGeo && m.geometry !== this.sphereGeo) m.geometry?.dispose();
+        (m.material as THREE.Material)?.dispose();
+        this.list.splice(i, 1);
+      } else f.update(k);
+    }
+  }
+
+  dispose() {
+    for (const f of this.list) f.life = 0;
+    this.update(0);
+    this.ringGeo.dispose(); this.sphereGeo.dispose(); this.boltGeo.dispose(); this.boltMat.dispose();
+  }
+}

@@ -76,11 +76,13 @@ export function TouchControls({ game, mode, sensitivity, onInventory, onPause, o
         <button className="tbtn small" aria-label="Pause" {...tap(onPause)}>❚❚</button>
         <button className="tbtn small" aria-label="Switch camera" {...tap(() => game.action('camera'))}>👁</button>
         <button className="tbtn small" aria-label="Inventory" {...tap(onInventory)}>🎒</button>
+        <button className="tbtn small" aria-label="Suit Bay" {...tap(() => game.uiAction?.('suitbay'))}>⬢</button>
         {online && <button className="tbtn small" aria-label="Trade" {...tap(() => game.uiAction?.('trade'))}>⇄</button>}
       </div>
       <div className="touch-actions">
         <button className="tbtn mine" aria-label="Mine or attack" {...hold(() => { game.input.mining = true; game.input.pressed.add('attack'); }, () => { game.input.mining = false; })}>⛏</button>
         <button className="tbtn place" aria-label="Place or use" {...hold(() => { game.input.placing = true; game.input.pressed.add('use'); }, () => { game.input.placing = false; })}>▣</button>
+        <button className="tbtn slide" aria-label="Slide" {...tap(() => game.input.pressed.add('slide'))}>⤵</button>
         <button className="tbtn jump" aria-label="Jump" {...hold(() => { game.input.jumpHeld = true; game.input.pressed.add('jump'); }, () => { game.input.jumpHeld = false; })}>⤒</button>
         {(mode === 'creative' || piloting) && (
           <button className="tbtn down" aria-label="Fly down" {...hold(() => { game.input.descend = true; }, () => { game.input.descend = false; })}>⤓</button>

@@ -6,7 +6,10 @@ import {
 import {
   CREATURE_KINDS, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
   tickVitals, tryBreak, tryPlace, buildOutpost, missionEvent, newMissionState, acceptMission, completeMission, buyItem, sellItem,
-  missionDef, type MissionState, type ObjectiveType, planetSeed, travelSave, JUMP_FUEL, STATION_DECK, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
+  missionDef, type MissionState, type ObjectiveType, planetSeed, travelSave, JUMP_FUEL, STATION_DECK,
+  ABILITIES, SUITS, XP_REWARDS, absorbDamage, addXp, blinkTarget, castAbility, damageMultiplier, mantleTarget, newCombatState,
+  newParkour, newProgression, rankUpAbility, rareDrop, sideWall, suitLook, tickCombat, unlockSuit, upgradeWeapon, wallAhead,
+  weaponBonus, type CombatState, type ParkourState, type Progression, type SuitId, type AbilityId, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
 } from '@galactic/game-core';
 import { ChunkManager } from './chunks';
 import { Avatar, makeNameTag } from './avatar';
@@ -16,6 +19,8 @@ import { Particles, Sky, Weather, makeDetailTexture } from './effects';
 import { applyVoxelLighting } from './lighting';
 import { LodManager } from './lod';
 import { SHIP, buildShipMesh } from './ship';
+import { Vfx } from './vfx';
+import { buildViewModel, disposeViewModel } from './viewmodel';
 import { WORLD_HEIGHT, type PlanetId } from '@galactic/shared';
 import { InputState, attachKeyboardMouse } from './input';
 import { DynamicResolution, PRESETS, type QualityPreset } from './quality';
@@ -66,6 +71,11 @@ export interface Hud {
   chat: ChatLine[];
   underwater: boolean;
   piloting: { speed: number; altitude: number } | null;
+  exo: {
+    suit: SuitId; energy: number; maxEnergy: number; shield: number; maxShield: number; overshield: number; veiled: boolean;
+    abilities: { id: AbilityId; name: string; cooldown: number; maxCooldown: number; cost: number; rank: number }[];
+    rank: number; xp: number; xpNext: number; points: number;
+  };
   /** Multiplayer: other players present, and trade offers waiting for my answer. */
   players: { id: string; name: string }[];
   tradeOffers: { id: number; from: string; give: TradeItem[]; want: TradeItem[] }[];
@@ -120,10 +130,19 @@ export class Game {
   private ship: { group: THREE.Group; flames: THREE.Mesh[]; body: Body; yaw: number } | null = null;
   piloting = false;
   private orbitShown = false;
-  private avatar = new Avatar();
+  private avatar: Avatar;
   private highlight: THREE.LineSegments;
   private crack: THREE.Mesh;
-  private held: THREE.Mesh;
+  private held = new THREE.Group();
+  private heldItem: string | null | undefined = undefined;
+  /** Exosuit combat state, parkour state and progression. */
+  combat: CombatState;
+  progression: Progression;
+  private parkour: ParkourState = newParkour();
+  readonly vfx = new Vfx();
+  private pendingSlam = false;
+  private shake = 0;
+  private arcShots = 0;
   private dynRes: DynamicResolution;
   private listeners = new Set<() => void>();
   private detachInput: () => void;
@@ -243,9 +262,14 @@ export class Game {
     this.crack.visible = false;
     this.scene.add(this.highlight, this.crack);
 
-    this.held = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), new THREE.MeshLambertMaterial({ color: 0xffffff }));
     this.held.position.set(0.36, -0.32, -0.55);
     this.camera.add(this.held);
+    this.scene.add(this.vfx.group);
+    // Exosuit progression: single-player keeps it in the save; multiplayer uses a free loadout (all suits).
+    this.progression = opts.net ? { ...newProgression(), suits: ['striker', 'nightveil', 'bulwark', 'aegis'] } : structuredClone(save.progression ?? newProgression());
+    if (opts.net) { try { const l = JSON.parse(localStorage.getItem('galactic.mpSuit') ?? 'null'); if (l && SUITS[l.suit as SuitId]) { this.progression.activeSuit = l.suit; if (l.look) this.progression.looks[l.suit as SuitId] = l.look; } } catch { /* ignore */ } }
+    this.combat = newCombatState(this.progression.activeSuit);
+    this.avatar = this.makeAvatar();
     this.scene.add(this.camera);
     this.avatar.root.visible = false;
     this.scene.add(this.avatar.root);
@@ -268,8 +292,9 @@ export class Game {
       selected: this.inventory.selected, camera: 'first', flying: false, fps: 0, renderScale: 1, pos: [0, 0, 0], target: null,
       breakProgress: 0, toasts: [], dead: false, nearStation: false, timeLabel: '', weather: 'Clear',
       stats: { chunks: 0, triangles: 0, drawCalls: 0, lodTiles: 0 }, online: opts.net ? { status: 'connected', players: this.remotes.size + 1 } : null,
-      chat: [], underwater: false, piloting: null, players: [], tradeOffers: [],
+      chat: [], underwater: false, piloting: null, exo: null as unknown as Hud['exo'], players: [], tradeOffers: [],
     };
+    this.hud.exo = this.exoHud();
 
     this.detachInput = attachKeyboardMouse(canvas, this.input, {
       onAction: (a) => this.action(a),
@@ -322,6 +347,7 @@ export class Game {
     this.creatures.dispose();
     this.avatar.dispose();
     this.npc?.avatar.dispose();
+    this.vfx.dispose();
     this.ship?.group.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
     for (const r of this.remotes.values()) r.avatar.dispose();
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
@@ -421,6 +447,10 @@ export class Game {
       case 'camera': this.cameraMode = this.cameraMode === 'first' ? 'third' : 'first'; this.hud.camera = this.cameraMode; this.emit(); break;
       case 'fly': if (this.mode === 'creative') { this.flying = !this.flying; this.toast(this.flying ? 'Flight on' : 'Flight off'); } break;
       case 'jump': this.input.pressed.add('jump'); break;
+      case 'ability0': this.useAbility(0); break;
+      case 'ability1': this.useAbility(1); break;
+      case 'ability2': this.useAbility(2); break;
+      case 'slide': this.input.pressed.add('slide'); break;
       case 'unlocked': if (!this.uiOpen && !this.paused && !this.hud.dead) this.uiAction?.('pause'); break;
       default: this.uiAction?.(a);
     }
@@ -526,6 +556,7 @@ export class Game {
       edits: this.world.exportEdits(),
       crops: { ...this.crops },
       missions: structuredClone(this.missions),
+      progression: structuredClone(this.progression),
       ship: this.ship ? { pos: [this.ship.body.x, this.ship.body.y, this.ship.body.z], yaw: this.ship.yaw, boarded: this.piloting } : this.save.ship,
       kills: { ...this.kills },
     };
@@ -704,6 +735,8 @@ export class Game {
       this.updateVitals(dt);
     }
     if (!this.paused || this.opts.net) {
+      tickCombat(this.combat, dt);
+      this.vfx.update(dt);
       this.updateCreatures(dt);
       this.updateNpc(dt);
       this.syncShipMesh(dt);
@@ -992,18 +1025,246 @@ export class Game {
     this.ship.body.vy = -6;
   }
 
+  // ───────────────────────── exosuits & abilities ─────────────────────────
+
+  private makeAvatar(): Avatar {
+    const look = suitLook(this.progression);
+    return new Avatar(look.primary, look.accent, { helmet: look.helmet, suit: this.progression.activeSuit });
+  }
+
+  /** Rebuild the avatar after changing suit/colours. */
+  private refreshAvatar() {
+    this.scene.remove(this.avatar.root);
+    this.avatar.dispose();
+    this.avatar = this.makeAvatar();
+    this.scene.add(this.avatar.root);
+  }
+
+  equipSuit(id: SuitId) {
+    if (!this.progression.suits.includes(id)) return;
+    this.progression.activeSuit = id;
+    const energy = Math.min(this.combat.energy, SUITS[id].energy);
+    this.combat = newCombatState(id);
+    this.combat.energy = energy;
+    this.refreshAvatar();
+    this.saveMpLoadout();
+    this.toast(`${SUITS[id].name} suit equipped`, 'good');
+    this.emit();
+  }
+
+  buySuit(id: SuitId) {
+    const err = unlockSuit(this.progression, id, this.inventory, this.missions);
+    if (err) this.toast(err, 'warn');
+    else { this.audio.play('quest'); this.toast(`${SUITS[id].name} suit unlocked!`, 'good'); this.syncInventory(); }
+  }
+
+  setLook(id: SuitId, look: { primary: number; accent: number; helmet: number }) {
+    this.progression.looks[id] = { ...look };
+    if (id === this.progression.activeSuit) this.refreshAvatar();
+    this.saveMpLoadout();
+    this.emit();
+  }
+
+  private saveMpLoadout() {
+    if (!this.opts.net) return;
+    try { localStorage.setItem('galactic.mpSuit', JSON.stringify({ suit: this.progression.activeSuit, look: this.progression.looks[this.progression.activeSuit] })); } catch { /* ignore */ }
+    this.opts.net.client.send({ t: 'loadout', suit: this.progression.activeSuit, look: suitLook(this.progression) });
+  }
+
+  rankAbility(id: AbilityId) {
+    const err = rankUpAbility(this.progression, id);
+    if (err) this.toast(err, 'warn'); else { this.audio.play('quest'); this.emit(); }
+  }
+
+  upgradeWeapon(item: string) {
+    const err = upgradeWeapon(this.progression, item, this.inventory, this.missions);
+    if (err) this.toast(err, 'warn'); else { this.audio.play('craft'); this.toast(`${itemDef(item)?.name} upgraded to Mk ${this.progression.weaponLevels[item] + 1}`, 'good'); this.syncInventory(); }
+  }
+
+  private gainXp(amount: number) {
+    if (this.opts.net) return;
+    const ranks = addXp(this.progression, amount);
+    if (ranks > 0) { this.audio.play('quest'); this.toast(`Explorer Rank ${this.progression.rank}! +${ranks} ability point${ranks > 1 ? 's' : ''} (open the Suit Bay: G)`, 'good'); }
+  }
+
+  /** Handles kills from any source: loot, XP, energy, missions, operations. */
+  private onKill(kind: string, drop: { item: string; count: number } | null) {
+    this.combat.energy = Math.min(SUITS[this.combat.suit].energy, this.combat.energy + 5);
+    this.gainXp(XP_REWARDS[kind] ?? 5);
+    const rare = rareDrop(kind, Math.random());
+    if (rare) this.inventory.add(rare.item, rare.count);
+    if (drop) this.gainLoot(drop.item, drop.count, kind);
+    else { this.kills[kind] = (this.kills[kind] ?? 0) + 1; this.event('kill', kind); }
+    if (rare) this.toast(`Rare drop: ${rare.count}× ${itemDef(rare.item)?.name}`, 'good');
+    this.opsKill?.(kind);
+  }
+
+  /** Operations hook (set by the operations controller). */
+  opsKill?: (kind: string) => void;
+  opsObjectiveHit?: (damage: number) => void;
+
+  useAbility(slot: 0 | 1 | 2) {
+    if (this.hud.dead || this.paused || this.piloting) return;
+    const r = castAbility(this.combat, slot, this.progression.abilityRanks);
+    if (!r.ok) { if (r.reason !== 'cooldown') this.toast(r.reason, 'warn'); return; }
+    const feet = new THREE.Vector3(this.body.x, this.body.y, this.body.z);
+    const { dir } = this.cameraRay();
+    const color = suitLook(this.progression).accent;
+    const net = this.opts.net;
+    switch (r.ability) {
+      case 'dash': {
+        // Dash along the movement input, or the look direction if standing still. Works in mid-air (air dash).
+        const k = this.input.keys;
+        const mx = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.input.joy.x;
+        const mz = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0) + this.input.joy.y;
+        let dx = -Math.sin(this.yaw) * mz + Math.cos(this.yaw) * mx, dz = -Math.cos(this.yaw) * mz - Math.sin(this.yaw) * mx;
+        if (Math.hypot(dx, dz) < 0.1) { dx = dir.x; dz = dir.z; }
+        const l = Math.hypot(dx, dz) || 1;
+        this.body.vx = (dx / l) * r.power; this.body.vz = (dz / l) * r.power;
+        if (!this.body.onGround) this.body.vy = Math.max(this.body.vy, 2);
+        this.vfx.streak(feet.clone().add(new THREE.Vector3(0, 1, 0)), feet.clone().add(new THREE.Vector3((dx / l) * 4, 1, (dz / l) * 4)), color, 0.3, 0.5);
+        break;
+      }
+      case 'veil': this.vfx.burst(feet.x, feet.y + 1, feet.z, 2, 0x9a7cff); this.toast('Veiled — enemies cannot see you'); break;
+      case 'barrier': this.vfx.bubble(() => new THREE.Vector3(this.body.x, this.body.y, this.body.z), color, () => this.combat.overshield > 0.5); break;
+      case 'slam':
+        if (!this.body.onGround) { this.pendingSlam = true; this.body.vy = -28; }
+        else this.slamImpact(r.power, r.extent);
+        break;
+      case 'blink': {
+        const eye = new THREE.Vector3(this.body.x, this.body.y + PLAYER.eyeHeight, this.body.z);
+        const t = blinkTarget(eye, dir, r.extent, (x, y, z) => this.world.solidAt(x, y, z));
+        if (!t) { this.combat.energy += ABILITIES.blink.cost[r.rank - 1]; this.combat.cooldowns.blink = 0; this.toast('No room to blink there', 'warn'); return; }
+        this.vfx.streak(eye, new THREE.Vector3(t.x, t.y + 1, t.z), color, 0.35, 0.35);
+        this.vfx.burst(t.x, t.y + 1, t.z, 1.5, color);
+        this.body.x = t.x; this.body.y = t.y; this.body.z = t.z;
+        this.body.vx *= 0.3; this.body.vy = Math.max(0, this.body.vy); this.body.vz *= 0.3;
+        break;
+      }
+      case 'pulse': {
+        this.vfx.ring(feet.x, feet.y, feet.z, r.extent, color);
+        this.vfx.burst(feet.x, feet.y + 1, feet.z, r.extent * 0.6, color);
+        this.shake = 0.25;
+        if (!net) this.areaDamage(feet.x, feet.y + 1, feet.z, r.extent, r.power, 10);
+        break;
+      }
+      case 'restore': {
+        this.vfx.ring(feet.x, feet.y, feet.z, r.extent, 0x40e0a0, 0.7);
+        this.vfx.burst(feet.x, feet.y + 1, feet.z, 1.8, 0x40e0a0, 0.6);
+        if (!net) { this.vitals.health = Math.min(20, this.vitals.health + r.power); this.combat.shield = SUITS[this.combat.suit].shield; }
+        break;
+      }
+    }
+    this.audio.play(r.ability === 'dash' || r.ability === 'blink' ? 'engine' : 'shoot');
+    if (net) net.client.send({ t: 'ability', ability: r.ability, rank: r.rank, pos: { x: this.body.x, y: this.body.y, z: this.body.z }, dir: { x: dir.x, y: dir.y, z: dir.z } });
+    this.emit();
+  }
+
+  private slamImpact(power: number, radius: number) {
+    const color = suitLook(this.progression).accent;
+    this.vfx.ring(this.body.x, this.body.y, this.body.z, radius, color, 0.5);
+    this.particles.burst(this.body.x - 0.5, this.body.y - 1, this.body.z - 0.5, 0x9a8a70, 18);
+    this.shake = 0.35;
+    this.audio.play('break');
+    if (!this.opts.net) this.areaDamage(this.body.x, this.body.y + 0.5, this.body.z, radius, power, 12);
+  }
+
+  private areaDamage(x: number, y: number, z: number, r: number, dmg: number, knock: number) {
+    if (!this.creatureSim) return;
+    const mult = damageMultiplier(this.combat, false);
+    for (const k of this.creatureSim.damageRadius(x, y, z, r, dmg * mult, knock)) this.onKill(k.kind, k.drop);
+  }
+
+  /** Parkour + suit movement modifiers; returns true when it handled gravity itself. */
+  private parkourStep(dt: number, moving: boolean, mz: number, mx: number, sprinting: boolean, jumpPressed: boolean, jumpHeld: boolean): boolean {
+    const b = this.body, pk = this.parkour, suit = SUITS[this.combat.suit];
+    const solid = (x: number, y: number, z: number) => this.world.solidAt(x, y, z);
+    void mx; void moving;
+    if (b.onGround) {
+      pk.airJumpsUsed = 0; pk.airDashUsed = false; pk.wallRunT = 0; pk.climbT = 0; pk.wallSide = 0;
+      if (this.pendingSlam) { this.pendingSlam = false; const rk = this.progression.abilityRanks.slam ?? 1; this.slamImpact(ABILITIES.slam.power[rk - 1] * 1.4, ABILITIES.slam.extent[rk - 1] + 1); }
+    }
+    // Slide: sprint + crouch on the ground.
+    if (this.input.take('slide') && b.onGround && Math.hypot(b.vx, b.vz) > 3.5) {
+      pk.slideT = 0.8;
+      const l = Math.hypot(b.vx, b.vz) || 1;
+      b.vx = (b.vx / l) * 10.5; b.vz = (b.vz / l) * 10.5;
+      this.audio.play('step');
+    }
+    if (pk.slideT > 0) {
+      pk.slideT -= dt;
+      const keep = Math.exp(-1.6 * dt);
+      b.vx *= keep; b.vz *= keep;
+      if (jumpPressed && b.onGround) { pk.slideT = 0; b.vy = PLAYER.jumpVelocity * 1.05; b.vx *= 1.15; b.vz *= 1.15; } // slide-jump keeps momentum
+      b.vy -= PLAYER.gravity * this.gravityScale * dt;
+      return true;
+    }
+    if (b.onGround) return false;
+    // Wall run: airborne, pushing forward fast along a wall.
+    const side = sideWall(b, this.yaw, solid);
+    const hs = Math.hypot(b.vx, b.vz);
+    if (side !== 0 && mz > 0.5 && (sprinting || hs > 4.5) && pk.wallRunT < 1.4 && b.vy < 5) {
+      if (pk.wallSide !== side) { pk.wallSide = side; b.vy = Math.max(b.vy, 1.2); }
+      pk.wallRunT += dt;
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+      b.vx += (fx * 8 * suit.speed - b.vx) * Math.min(1, dt * 6);
+      b.vz += (fz * 8 * suit.speed - b.vz) * Math.min(1, dt * 6);
+      b.vy -= PLAYER.gravity * 0.12 * dt;
+      if (jumpPressed) {
+        // Kick off the wall: up and away; refreshes air jumps so walls can be chained.
+        const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+        b.vy = PLAYER.jumpVelocity;
+        b.vx -= rx * side * 6; b.vz -= rz * side * 6;
+        pk.wallRunT = 0; pk.wallSide = 0; pk.airJumpsUsed = 0;
+        this.audio.play('step');
+      }
+      return true;
+    }
+    pk.wallSide = 0;
+    // Climb / mantle: jump held against a wall.
+    if (jumpHeld && mz > 0.3 && wallAhead(b, this.yaw, solid)) {
+      const top = mantleTarget(b, this.yaw, solid);
+      if (top !== null && b.y < top) {
+        b.vy = Math.max(b.vy, Math.sqrt(2 * PLAYER.gravity * this.gravityScale * (top - b.y + 0.35)));
+        b.vx += -Math.sin(this.yaw) * 1.5; b.vz += -Math.cos(this.yaw) * 1.5;
+        return false;
+      }
+      if (pk.climbT < 0.9) { pk.climbT += dt; b.vy = 5; return true; }
+    }
+    // Double / triple jump.
+    if (jumpPressed && this.coyote <= 0 && pk.airJumpsUsed < suit.airJumps) {
+      pk.airJumpsUsed++;
+      b.vy = PLAYER.jumpVelocity * 0.95;
+      this.vfx.ring(b.x, b.y - 0.1, b.z, 1.4, suitLook(this.progression).accent, 0.3);
+      this.audio.play('step');
+      return false;
+    }
+    if (this.pendingSlam) { b.vy = Math.min(b.vy, -28); return true; }
+    return false;
+  }
+
   private updateCreatures(dt: number) {
     if (this.creatureSim) {
-      const attacks = this.creatureSim.update(dt, [{ id: 'me', x: this.body.x, y: this.body.y, z: this.body.z, alive: !this.hud.dead && !this.paused }], this.sky.isNight, this.mode === 'creative');
-      for (const a of attacks) this.hurt(a.damage);
+      const attacks = this.creatureSim.update(dt, [{ id: 'me', x: this.body.x, y: this.body.y, z: this.body.z, alive: !this.hud.dead && !this.paused, hidden: this.combat.veilT > 0 }], this.sky.isNight, this.mode === 'creative');
+      for (const a of attacks) {
+        this.hurt(a.damage);
+        if (a.knockback && this.combat.suit !== 'bulwark' && this.combat.dashT <= 0) { this.body.vx += a.knockback.x; this.body.vy = Math.max(this.body.vy, a.knockback.y); this.body.vz += a.knockback.z; }
+      }
+      for (const e of this.creatureSim.events) {
+        if (e.type === 'shockwave') { this.vfx.ring(e.x, e.y, e.z, e.r, 0x58e0ff, 0.6); this.shake = 0.3; }
+        if (e.type === 'phase') this.toast('The Warden calls in drone reinforcements!', 'warn');
+        if (e.type === 'objective_hit') this.opsObjectiveHit?.(e.damage);
+      }
+      this.vfx.syncBolts(this.creatureSim.projectiles);
       this.creatures.set(this.creatureSim.list.map((c) => ({ id: c.id, kind: c.kind, x: c.body.x, y: c.body.y, z: c.body.z, yaw: c.yaw, hurt: c.hurtT > 0 })));
       this.creatures.update(dt, true);
     } else this.creatures.update(dt, false);
   }
 
-  private addTracer(origin: THREE.Vector3, dir: THREE.Vector3, dist: number) {
+  private addTracer(origin: THREE.Vector3, dir: THREE.Vector3, dist: number, color = 0xff9a5a) {
     const g = new THREE.BufferGeometry().setFromPoints([origin.clone().addScaledVector(dir, 0.6), origin.clone().addScaledVector(dir, dist)]);
-    const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xff9a5a, transparent: true, opacity: 1 }));
+    const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 1 }));
+    this.vfx.burst(origin.x + dir.x * dist, origin.y + dir.y * dist, origin.z + dir.z * dist, 0.5, color, 0.15);
     this.scene.add(line);
     this.tracers.push({ line, life: 0.18 });
   }
@@ -1074,8 +1335,10 @@ export class Game {
     this.wasInWater = water;
 
     let speed: number = this.flying ? PLAYER.flySpeed : sprinting ? PLAYER.sprintSpeed : PLAYER.walkSpeed;
+    if (!this.flying) speed *= SUITS[this.combat.suit].speed;
     if (water && !this.flying) speed *= 0.5;
-    const accel = this.flying ? 10 : this.body.onGround ? 14 : water ? 4 : 3;
+    const dashing = this.combat.dashT > 0 || this.parkour.slideT > 0;
+    const accel = dashing ? 0 : this.flying ? 10 : this.body.onGround ? 14 : water ? 4 : 3;
     const f = Math.min(1, dt * accel);
     this.body.vx += (wishX * speed - this.body.vx) * f;
     this.body.vz += (wishZ * speed - this.body.vz) * f;
@@ -1097,6 +1360,8 @@ export class Game {
       this.body.vy -= PLAYER.gravity * 0.3 * dt;
       this.body.vy *= 1 - Math.min(1, dt * 2.5);
       if (jumpHeld) this.body.vy = Math.min(this.body.vy + 20 * dt, 3.5);
+    } else if (this.parkourStep(dt, moving, mz, mx, sprinting, jumpPressed, jumpHeld)) {
+      // parkour handled vertical motion
     } else {
       this.body.vy -= PLAYER.gravity * this.gravityScale * dt;
       if ((this.jumpBuffer > 0 || jumpHeld) && this.coyote > 0 && this.body.vy <= 0.5) {
@@ -1106,10 +1371,12 @@ export class Game {
         if (this.mode === 'survival') this.vitals.hunger = Math.max(0, this.vitals.hunger - 0.03);
       }
     }
-    const impact = moveBody(this.body, dt, (x, y, z) => this.world.solidAt(x, y, z), { stepUp: this.opts.settings.autoJump && !this.flying });
+    const sliding = this.parkour.slideT > 0;
+    const impact = moveBody(this.body, dt, (x, y, z) => this.world.solidAt(x, y, z), { stepUp: this.opts.settings.autoJump && !this.flying, height: sliding ? 0.9 : undefined });
     if (this.flying && this.body.onGround && this.mode === 'creative' && this.body.vy <= 0 && !jumpHeld) this.flying = false;
-    if (impact < 0 && this.mode === 'survival' && !water) {
-      const dmg = fallDamage(impact, this.gravityScale);
+    if (impact < 0 && this.mode === 'survival' && !water && !this.pendingSlam) {
+      // Exosuits absorb more of a fall than bare survival gear.
+      const dmg = Math.max(0, fallDamage(impact, this.gravityScale) - 2);
       if (dmg > 0) this.hurt(dmg);
     }
     if (this.body.y < -30) { this.hurt(this.mode === 'survival' ? 4 : 0); this.respawn(); }
@@ -1145,7 +1412,10 @@ export class Game {
 
   private hurt(dmg: number) {
     if (this.mode === 'creative' || dmg <= 0 || this.opts.net) return;
-    this.vitals.health = Math.max(0, this.vitals.health - dmg);
+    const hp = absorbDamage(this.combat, dmg);
+    this.shake = Math.max(this.shake, 0.12);
+    if (hp <= 0) { this.audio.play('hit'); this.refreshHud(); return; }
+    this.vitals.health = Math.max(0, this.vitals.health - hp);
     this.audio.play('hurt');
     if (this.vitals.health <= 0) this.die();
     this.refreshHud();
@@ -1220,8 +1490,11 @@ export class Game {
           this.opts.net.client.send({ t: 'attack', creature: creatureHit.id, item: heldItem, seq: this.opts.net.client.seq++ });
         } else if (this.creatureSim) {
           const c = this.creatureSim.get(creatureHit.id);
-          const drop = c && this.creatureSim.damage(c, meleeDamage(heldItem), this.body.x, this.body.z);
-          if (drop) this.gainLoot(drop.item, drop.count, c!.kind);
+          const kind = c?.kind;
+          const dmg = meleeDamage(heldItem) * damageMultiplier(this.combat, true) * weaponBonus(this.progression, heldItem);
+          const drop = c && this.creatureSim.damage(c, dmg, this.body.x, this.body.z);
+          if (heldItem === 'energy_blade') this.vfx.burst(origin.x + dir.x * 2, origin.y + dir.y * 2, origin.z + dir.z * 2, 0.8, 0x9a7cff, 0.15);
+          if (c && c.health <= 0) this.onKill(kind!, drop || null);
         }
       }
       this.highlight.visible = false;
@@ -1298,18 +1571,19 @@ export class Game {
       this.opts.net.client.send({ t: 'shoot', dir: { x: dir.x, y: dir.y, z: dir.z }, item, seq: this.opts.net.client.seq++ });
       return; // the server's 'shot' message draws the tracer for everyone
     }
-    if (this.mode === 'survival' && def.ammo) { this.inventory.remove(def.ammo, 1); this.syncInventory(); }
+    if (this.mode === 'survival' && def.ammo && (item !== 'arc_rifle' || ++this.arcShots % 4 === 0)) { this.inventory.remove(def.ammo, 1); this.syncInventory(); }
     const eye = new THREE.Vector3(this.body.x, this.body.y + PLAYER.eyeHeight, this.body.z);
     const range = def.range ?? 24;
     const wall = raycastVoxels(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, range, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== Block.Water);
     const maxD = wall ? wall.distance : range;
     const hit = this.creatureSim?.raycast(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, maxD) ?? null;
-    this.addTracer(eye, dir, hit ? hit.distance : maxD);
+    this.addTracer(eye, dir, hit ? hit.distance : maxD, item === 'arc_rifle' ? 0x58e0ff : 0xff9a5a);
     if (hit && this.creatureSim) {
       const kind = hit.creature.kind;
-      const drop = this.creatureSim.damage(hit.creature, def.damage ?? 6, this.body.x, this.body.z);
+      const dmg = (def.damage ?? 6) * damageMultiplier(this.combat, false) * weaponBonus(this.progression, item);
+      const drop = this.creatureSim.damage(hit.creature, dmg, this.body.x, this.body.z);
       this.audio.play('hit');
-      if (drop) this.gainLoot(drop.item, drop.count, kind);
+      if (hit.creature.health <= 0) this.onKill(kind, drop);
     } else if (wall) this.particles.burst(wall.x, wall.y, wall.z, 0xffb070, 5);
     void origin;
   }
@@ -1437,12 +1711,42 @@ export class Game {
 
     // Held item bob + swing
     const stack = this.inventory.selectedStack;
-    if (stack) (this.held.material as THREE.MeshLambertMaterial).color.setHex(itemDef(stack.item)?.color ?? 0xffffff);
+    const item = stack?.item ?? null;
+    if (item !== this.heldItem) {
+      for (const c of [...this.held.children]) { this.held.remove(c); disposeViewModel(c as THREE.Group); }
+      this.held.add(buildViewModel(item));
+      this.heldItem = item;
+    }
+    const weapon = !!item && (itemDef(item)?.kind === 'weapon');
     const bob = Math.sin(performance.now() / 160) * Math.min(1, Math.hypot(this.body.vx, this.body.vz) / 5) * 0.02;
     const swing = this.swingT > 0 ? Math.sin((this.swingT / 0.25) * Math.PI) * 0.25 : 0;
-    this.held.position.set(0.36, -0.32 + bob - swing * 0.3, -0.55 - swing * 0.2);
-    this.held.rotation.set(-swing * 1.5, 0.6, 0);
-    void dt;
+    if (weapon && item !== 'energy_blade') {
+      // Guns sit lower-right and recoil backwards instead of swinging.
+      this.held.position.set(0.28, -0.3 + bob, -0.6 + swing * 0.4);
+      this.held.rotation.set(swing * 0.6, 0.04, 0);
+    } else {
+      this.held.position.set(0.36, -0.32 + bob - swing * 0.3, -0.55 - swing * 0.2);
+      this.held.rotation.set(-swing * 1.5, weapon ? 0.15 : 0.6, 0);
+    }
+    // Wall-run camera tilt and impact shake.
+    if (this.parkour.wallSide !== 0 && !this.piloting) this.camera.rotateZ(-this.parkour.wallSide * 0.12);
+    if (this.shake > 0) { this.camera.rotateZ((Math.random() - 0.5) * this.shake * 0.15); this.camera.rotateX((Math.random() - 0.5) * this.shake * 0.1); this.shake = Math.max(0, this.shake - dt); }
+    if (this.parkour.slideT > 0 && this.cameraMode === 'first' && !this.piloting) this.camera.position.y -= 0.7;
+    // Veil: third-person avatar turns ghostly.
+    this.avatar.setGhost(this.combat.veilT > 0);
+  }
+
+  private exoHud(): Hud['exo'] {
+    const c = this.combat, s = SUITS[c.suit], p = this.progression;
+    return {
+      suit: c.suit, energy: Math.floor(c.energy), maxEnergy: s.energy, shield: Math.ceil(c.shield), maxShield: s.shield,
+      overshield: Math.ceil(c.overshield), veiled: c.veilT > 0,
+      abilities: s.abilities.map((id) => {
+        const rank = p.abilityRanks[id] ?? 1;
+        return { id, name: ABILITIES[id].name, cooldown: c.cooldowns[id] ?? 0, maxCooldown: ABILITIES[id].cooldown[rank - 1], cost: ABILITIES[id].cost[rank - 1], rank };
+      }),
+      rank: p.rank, xp: p.xp, xpNext: Math.round(100 * Math.pow(p.rank, 1.5)), points: p.abilityPoints,
+    };
   }
 
   private refreshHud() {
@@ -1463,6 +1767,7 @@ export class Game {
       nearStation: this.isNearStation(),
       timeLabel: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
       weather: this.weather?.raining ? (PLANETS[this.world.planet].id === 'glacius' ? 'Snow' : 'Rain') : 'Clear',
+      exo: this.exoHud(),
       piloting: this.piloting && this.ship ? { speed: Math.round(Math.hypot(this.ship.body.vx, this.ship.body.vy, this.ship.body.vz)), altitude: Math.round(this.ship.body.y) } : null,
       players: [...this.remotes.entries()].map(([id, r]) => ({ id, name: r.name })),
       stats: { chunks: st.chunks, triangles: st.triangles, drawCalls: this.renderer.info.render.calls, lodTiles: this.lod.tileCount },

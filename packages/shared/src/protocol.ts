@@ -21,6 +21,9 @@ export type ClientMessage =
   /** Ranged shot along a direction from the player's eye. */
   | { t: 'shoot'; dir: Vec3; item: string; seq: number }
   | { t: 'respawn' }
+  /** Exosuit choice + looks (multiplayer loadouts are free; abilities validated server-side). */
+  | { t: 'loadout'; suit: string; look: { primary: number; accent: number; helmet: number } }
+  | { t: 'ability'; ability: string; rank: number; pos: Vec3; dir: Vec3 }
   | { t: 'trade_offer'; to: string; give: TradeItem[]; want: TradeItem[] }
   | { t: 'trade_respond'; id: number; accept: boolean }
   | { t: 'craft'; recipe: string; seq: number }
@@ -40,10 +43,15 @@ export type ServerMessage =
       /** Day/night cycle position 0..1. */
       time: number;
     }
-  | { t: 'creatures'; list: [number, number, number, number, number, number, number][] }
+  | { t: 'creatures'; list: [number, number, number, number, number, number, number][]; proj?: [number, number, number, number][] }
   | { t: 'vitals'; health: number; hunger: number; dead: boolean }
   | { t: 'env'; time: number }
   | { t: 'shot'; from: string; origin: Vec3; dir: Vec3; dist: number }
+  /** Another player's ability effect (for visuals) and suit appearance. */
+  | { t: 'fx'; from: string; ability: string; pos: Vec3; radius: number; color: number }
+  | { t: 'look'; id: string; suit: string; look: { primary: number; accent: number; helmet: number } }
+  /** Server-side exosuit state for the receiving player. */
+  | { t: 'exo'; energy: number; shield: number; overshield: number; veil: number }
   | { t: 'trade_offer'; id: number; from: { id: string; name: string }; give: TradeItem[]; want: TradeItem[] }
   | { t: 'trade_result'; id: number; status: 'sent' | 'accepted' | 'declined' | 'failed' | 'expired'; reason?: string }
   | { t: 'player_join'; player: PlayerState }
@@ -59,4 +67,4 @@ export type ServerMessage =
 export type InventorySnapshot = ({ item: string; count: number } | null)[];
 export interface TradeItem { item: string; count: number }
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;

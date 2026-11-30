@@ -3,6 +3,8 @@ import { missionDef, objectiveProgress } from '@galactic/game-core';
 import type { Game, Hud as HudState, Settings } from '../game/Game';
 import { ItemIcon } from './ItemIcon';
 
+const ABILITY_ICONS: Record<string, string> = { dash: '»', veil: '◐', barrier: '⬡', slam: '⤓', blink: '✦', pulse: '◎', restore: '✚' };
+
 function Bar({ value, max, kind, label }: { value: number; max: number; kind: string; label: string }) {
   return (
     <div className={`bar ${kind}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={Math.round(value)}>
@@ -20,6 +22,7 @@ export function Hud({ hud, game, settings }: { hud: HudState; game: Game; settin
       <div className="top-left">
         {hud.online && <span className={`chip ${hud.online.status}`}>● {hud.online.status === 'connected' ? `Online · ${hud.online.players} player${hud.online.players === 1 ? '' : 's'}` : hud.online.status}</span>}
         {hud.piloting && <span className="chip good">🚀 {hud.piloting.speed} b/s · altitude {hud.piloting.altitude} · climb above 118 for orbit</span>}
+        {hud.exo && <span className="chip">Rank {hud.exo.rank} · {hud.exo.xp}/{hud.exo.xpNext} XP{hud.exo.points ? ` · ${hud.exo.points} pt` : ''}{hud.exo.veiled ? ' · Veiled' : ''}</span>}
         <span className="chip">{hud.timeLabel} · {hud.weather}{hud.mode === 'creative' ? ' · Creative' : ''}{hud.flying ? ' · Flying' : ''}</span>
         {settings.showStats && (
           <span className="chip mono">{hud.fps} FPS · res {Math.round(hud.renderScale * 100)}% · {hud.stats.chunks} chunks · {(hud.stats.triangles / 1000).toFixed(0)}k tris · {hud.stats.drawCalls} draws · {hud.stats.lodTiles} LOD · {hud.pos.join(', ')}</span>
@@ -44,6 +47,28 @@ export function Hud({ hud, game, settings }: { hud: HudState; game: Game; settin
         {hud.toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}
       </div>
       <div className="bottom">
+        {hud.exo && (
+          <div className="exo-bar">
+            <div className="abilities" role="toolbar" aria-label="Abilities">
+              {hud.exo.abilities.map((a, i) => {
+                const ready = a.cooldown <= 0 && hud.exo.energy >= a.cost;
+                return (
+                  <button key={a.id} className={`ability ${ready ? 'ready' : ''}`} title={`${a.name} (rank ${a.rank}) — ${a.cost} energy`}
+                    aria-label={`${a.name}, ${a.cost} energy${a.cooldown > 0 ? `, ${a.cooldown.toFixed(1)} seconds cooldown` : ''}`}
+                    onPointerDown={(e) => { e.stopPropagation(); game.useAbility(i as 0 | 1 | 2); }}>
+                    <span className="ab-icon">{ABILITY_ICONS[a.id]}</span>
+                    {a.cooldown > 0 && <span className="cd" style={{ height: `${(a.cooldown / a.maxCooldown) * 100}%` }} />}
+                    <span className="key">{['Z', 'X', 'R'][i]}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="exo-meters">
+              <Bar value={hud.exo.shield + hud.exo.overshield} max={Math.max(1, hud.exo.maxShield + hud.exo.overshield)} kind={hud.exo.overshield > 0 ? 'shield over' : 'shield'} label="Shield" />
+              <Bar value={hud.exo.energy} max={hud.exo.maxEnergy} kind="energy" label="Energy" />
+            </div>
+          </div>
+        )}
         {hud.mode === 'survival' && (
           <div className="vitals">
             <Bar value={hud.vitals.health} max={20} kind="health" label="Health" />

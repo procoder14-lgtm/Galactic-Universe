@@ -11,10 +11,16 @@ export class Avatar {
   private legR: THREE.Mesh;
   private phase = 0;
 
-  constructor(suitColor = 0xe8ecf2, accent = 0x3fa0ff) {
+  private ghost = false;
+
+  /**
+   * Exosuit-styled avatar. `suit` changes the silhouette (Bulwark: heavy pauldrons, Nightveil: slim with a hood
+   * crest, Aegis: halo array, Striker: angular shoulder fins); `helmet` picks one of three helmet styles.
+   */
+  constructor(suitColor = 0xe8ecf2, accent = 0x3fa0ff, opts: { helmet?: number; suit?: string } = {}) {
     const suit = new THREE.MeshLambertMaterial({ color: suitColor });
-    const dark = new THREE.MeshLambertMaterial({ color: 0x40454f });
-    const visor = new THREE.MeshBasicMaterial({ color: accent });
+    const dark = new THREE.MeshLambertMaterial({ color: 0x2c303c });
+    const glow = new THREE.MeshBasicMaterial({ color: accent });
     const box = (w: number, h: number, d: number, mat: THREE.Material, pivotTop = false) => {
       const g = new THREE.BoxGeometry(w, h, d);
       if (pivotTop) g.translate(0, -h / 2, 0);
@@ -22,27 +28,56 @@ export class Avatar {
       m.castShadow = true;
       return m;
     };
-    const torso = box(0.5, 0.65, 0.3, suit);
+    const kind = opts.suit ?? 'striker';
+    const bulk = kind === 'bulwark' ? 1.18 : kind === 'nightveil' ? 0.9 : 1;
+    const torso = box(0.5 * bulk, 0.65, 0.3 * bulk, suit);
     torso.position.y = 1.08;
-    const pack = box(0.4, 0.5, 0.18, dark);
-    pack.position.set(0, 1.1, 0.24);
-    this.head = box(0.46, 0.46, 0.46, suit);
+    const chest = box(0.3 * bulk, 0.08, 0.02, glow);
+    chest.position.set(0, 1.2, -0.16 * bulk);
+    const pack = box(0.4 * bulk, 0.5, 0.18, dark);
+    pack.position.set(0, 1.1, 0.24 * bulk);
+    this.head = box(0.44, 0.44, 0.44, suit);
     this.head.position.y = 1.62;
-    const v = box(0.36, 0.2, 0.02, visor);
-    v.position.set(0, 0.02, -0.235);
-    this.head.add(v);
-    this.armL = box(0.16, 0.62, 0.18, suit, true);
-    this.armL.position.set(-0.34, 1.38, 0);
-    this.armR = box(0.16, 0.62, 0.18, suit, true);
-    this.armR.position.set(0.34, 1.38, 0);
-    this.legL = box(0.2, 0.76, 0.22, dark, true);
-    this.legL.position.set(-0.13, 0.76, 0);
-    this.legR = box(0.2, 0.76, 0.22, dark, true);
-    this.legR.position.set(0.13, 0.76, 0);
-    const stripe = box(0.52, 0.06, 0.32, new THREE.MeshBasicMaterial({ color: accent }));
-    stripe.position.y = 0.92;
-    this.body.add(torso, pack, this.head, this.armL, this.armR, this.legL, this.legR, stripe);
+    const helmet = opts.helmet ?? 0;
+    if (helmet === 0) { const v = box(0.36, 0.12, 0.02, glow); v.position.set(0, 0.03, -0.23); this.head.add(v); }
+    if (helmet === 1) { const v = box(0.34, 0.26, 0.04, glow); v.position.set(0, 0.0, -0.23); this.head.add(v); const c = box(0.06, 0.12, 0.36, suit); c.position.set(0, 0.27, 0.02); this.head.add(c); }
+    if (helmet === 2) {
+      const v = box(0.1, 0.1, 0.02, glow); v.position.set(-0.1, 0.04, -0.23); this.head.add(v);
+      const v2 = box(0.1, 0.1, 0.02, glow); v2.position.set(0.1, 0.04, -0.23); this.head.add(v2);
+      for (const x of [-0.18, 0.18]) { const h = box(0.05, 0.22, 0.05, glow); h.position.set(x, 0.3, 0.05); h.rotation.z = -x * 2; this.head.add(h); }
+    }
+    this.armL = box(0.16 * bulk, 0.62, 0.18 * bulk, suit, true);
+    this.armL.position.set(-0.34 * bulk, 1.38, 0);
+    this.armR = box(0.16 * bulk, 0.62, 0.18 * bulk, suit, true);
+    this.armR.position.set(0.34 * bulk, 1.38, 0);
+    this.legL = box(0.2 * bulk, 0.76, 0.22, dark, true);
+    this.legL.position.set(-0.13 * bulk, 0.76, 0);
+    this.legR = box(0.2 * bulk, 0.76, 0.22, dark, true);
+    this.legR.position.set(0.13 * bulk, 0.76, 0);
+    const belt = box(0.52 * bulk, 0.06, 0.32 * bulk, glow);
+    belt.position.y = 0.92;
+    for (const leg of [this.legL, this.legR]) { const s = box(0.04, 0.4, 0.02, glow); s.position.set(0, -0.35, -0.12); leg.add(s); }
+    this.body.add(torso, chest, pack, this.head, this.armL, this.armR, this.legL, this.legR, belt);
+    // Class silhouettes
+    if (kind === 'bulwark') for (const x of [-0.42, 0.42]) { const p = box(0.28, 0.16, 0.36, suit); p.position.set(x, 1.42, 0); this.body.add(p); const e = box(0.29, 0.03, 0.37, glow); e.position.set(x, 1.5, 0); this.body.add(e); }
+    if (kind === 'striker') for (const x of [-0.36, 0.36]) { const f = box(0.06, 0.24, 0.24, glow); f.position.set(x, 1.48, 0.04); f.rotation.z = x > 0 ? -0.5 : 0.5; this.body.add(f); }
+    if (kind === 'nightveil') { const hood = box(0.5, 0.12, 0.5, dark); hood.position.set(0, 1.88, 0.03); this.body.add(hood); const tail = box(0.3, 0.5, 0.03, dark); tail.position.set(0, 0.95, 0.2); this.body.add(tail); }
+    if (kind === 'aegis') { const halo = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.025, 6, 24), glow); halo.position.set(0, 1.62, 0.3); this.body.add(halo); }
     this.root.add(this.body);
+  }
+
+  /** Veil: make the suit see-through. */
+  setGhost(on: boolean) {
+    if (on === this.ghost) return;
+    this.ghost = on;
+    this.root.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        const m = o.material as THREE.Material & { opacity: number };
+        m.transparent = on;
+        m.opacity = on ? 0.22 : 1;
+        m.needsUpdate = true;
+      }
+    });
   }
 
   /** speed in blocks/s, swinging = mining/attacking animation. */

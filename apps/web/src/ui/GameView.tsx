@@ -12,6 +12,7 @@ import { HelpPanel } from './HelpPanel';
 import { NpcPanel } from './NpcPanel';
 import { TradePanel } from './TradePanel';
 import { StarMap } from './StarMap';
+import { SuitBay } from './SuitBay';
 import type { WorldSave } from '@galactic/game-core';
 
 const device = detectDevice();
@@ -21,7 +22,7 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [game, setGame] = useState<Game | null>(null);
-  const [overlay, setOverlay] = useState<'none' | 'pause' | 'inventory' | 'settings' | 'help' | 'chat' | 'npc' | 'trade' | 'starmap'>('none');
+  const [overlay, setOverlay] = useState<'none' | 'pause' | 'inventory' | 'settings' | 'help' | 'chat' | 'npc' | 'trade' | 'starmap' | 'suitbay'>('none');
   const [chatText, setChatText] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
   const touch = settings.touchControls === 'on' || (settings.touchControls === 'auto' && device.touch);
@@ -61,6 +62,7 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
       if (a === 'help') setOverlay('help');
       if (a === 'npc') setOverlay('npc');
       if (a === 'starmap') setOverlay('starmap');
+      if (a === 'suitbay') setOverlay((o) => (o === 'suitbay' ? 'none' : 'suitbay'));
       if (a === 'trade-incoming') setOverlay((o) => (o === 'none' ? 'trade' : o));
       if (a === 'trade' && session.kind === 'multi') setOverlay('trade');
     };
@@ -132,6 +134,7 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
           {saveError && <div className="banner warn floating" role="alert">{saveError}</div>}
 
           {overlay === 'inventory' && <InventoryPanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
+          {overlay === 'suitbay' && <SuitBay hud={hud} game={game} onClose={() => setOverlay('none')} />}
           {overlay === 'starmap' && <StarMap hud={hud} game={game} onClose={() => setOverlay('none')} />}
           {overlay === 'trade' && <TradePanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
           {overlay === 'npc' && <NpcPanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
@@ -147,6 +150,7 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
                 <h2>Paused</h2>
                 <button className="btn primary big" onClick={resume}>Resume</button>
                 <button className="btn" onClick={() => setOverlay('settings')}>Settings</button>
+                <button className="btn" onClick={() => setOverlay('suitbay')}>Suit Bay</button>
                 {session.kind === 'multi' && <button className="btn" onClick={() => setOverlay('trade')}>Trade with players</button>}
                 <button className="btn" onClick={() => setOverlay('help')}>How to play</button>
                 <button className="btn" onClick={quit}>{session.kind === 'single' ? 'Save & quit to menu' : 'Leave server'}</button>

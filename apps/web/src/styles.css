@@ -260,3 +260,37 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .inv-head { display: flex; justify-content: space-between; align-items: flex-start; } .inv-head > h2 { flex: 1; }
 .starmap { width: min(300px, 70vw); display: block; margin: 0 auto 0.5em; background: radial-gradient(#0b1026, #02030a); border-radius: 50%; }
 .starmap-bg { background: rgba(2, 3, 10, 0.85); }
+
+/* ───────── Exosuit HUD ───────── */
+.exo-bar { display: flex; align-items: flex-end; gap: 10px; }
+.exo-meters { display: flex; flex-direction: column; gap: 4px; }
+.exo-meters .bar { height: 12px; }
+.exo-meters .bar span { font-size: 9px; line-height: 10px; }
+.bar.shield div { background: linear-gradient(90deg, #3a8fff, #8fd8ff); }
+.bar.shield.over div { background: linear-gradient(90deg, #ffc040, #fff0a0); }
+.bar.energy div { background: linear-gradient(90deg, #7a4fe0, #c08aff); }
+.abilities { display: flex; gap: 6px; pointer-events: auto; }
+.ability {
+  position: relative; width: 46px; height: 46px; border-radius: 12px; border: 2px solid rgba(255, 255, 255, 0.2);
+  background: rgba(14, 18, 40, 0.75); color: #fff; font-size: 22px; padding: 0; overflow: hidden; touch-action: none;
+}
+.ability.ready { border-color: var(--accent); box-shadow: 0 0 10px rgba(88, 224, 255, 0.5); }
+.ability .cd { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.6); }
+.ability .key { position: absolute; top: 1px; left: 4px; font-size: 9px; color: rgba(255, 255, 255, 0.6); }
+.ab-icon { position: relative; z-index: 1; }
+.tbtn.slide { right: 100px; bottom: 10px; width: 64px; height: 64px; font-size: 24px; }
+/* creative fly-down button shares the slot; move it up when both show */
+.tbtn.down { right: 178px; bottom: 10px; }
+@media (pointer: coarse) { .ability { width: 54px; height: 54px; } }
+.suit-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 0.6em 0; }
+.suit-card { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 0.6em; border-radius: 12px; border: 2px solid var(--border); background: rgba(0, 0, 0, 0.3); color: var(--text); cursor: pointer; }
+.suit-card.on { border-color: var(--accent); }
+.suit-card .swatch { height: 34px; border-radius: 8px; margin-bottom: 4px; }
+.suit-card small { color: var(--muted); }
+.stats { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 1em; }
+.stats dt { color: var(--muted); }
+.stats dd { margin: 0; display: flex; align-items: center; gap: 8px; }
+.stats meter { width: 120px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.swatches button { width: 34px; height: 34px; border-radius: 8px; border: 2px solid rgba(255, 255, 255, 0.25); cursor: pointer; }
+.swatches button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
