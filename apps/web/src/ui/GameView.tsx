@@ -10,6 +10,7 @@ import { TouchControls } from './TouchControls';
 import { SettingsPanel } from './SettingsPanel';
 import { HelpPanel } from './HelpPanel';
 import { NpcPanel } from './NpcPanel';
+import { TradePanel } from './TradePanel';
 
 const device = detectDevice();
 
@@ -56,6 +57,8 @@ export function GameView({ session, settings, onSettings, onQuit }: {
       if (a === 'chat' && session.kind === 'multi') setOverlay('chat');
       if (a === 'help') setOverlay('help');
       if (a === 'npc') setOverlay('npc');
+      if (a === 'trade-incoming') setOverlay((o) => (o === 'none' ? 'trade' : o));
+      if (a === 'trade' && session.kind === 'multi') setOverlay('trade');
     };
   }, [game, session.kind]);
 
@@ -112,7 +115,7 @@ export function GameView({ session, settings, onSettings, onQuit }: {
           )}
           {!hud.loading && <Hud hud={hud} game={game} settings={settings} />}
           {!hud.loading && touch && overlay === 'none' && !hud.dead && (
-            <TouchControls game={game} mode={hud.mode} sensitivity={settings.sensitivity} onInventory={() => setOverlay('inventory')} onPause={() => setOverlay('pause')} />
+            <TouchControls online={session.kind === 'multi'} game={game} mode={hud.mode} sensitivity={settings.sensitivity} onInventory={() => setOverlay('inventory')} onPause={() => setOverlay('pause')} />
           )}
           {!hud.loading && !touch && overlay === 'none' && !hud.dead && document.pointerLockElement !== canvasRef.current && (
             <div className="click-to-play" onClick={() => game.requestLock()}>Click to play · Esc to pause · H for help</div>
@@ -125,6 +128,7 @@ export function GameView({ session, settings, onSettings, onQuit }: {
           {saveError && <div className="banner warn floating" role="alert">{saveError}</div>}
 
           {overlay === 'inventory' && <InventoryPanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
+          {overlay === 'trade' && <TradePanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
           {overlay === 'npc' && <NpcPanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
           {overlay === 'chat' && (
             <form className="chat-input" onSubmit={(e) => { e.preventDefault(); if (chatText.trim()) game.sendChat(chatText); setChatText(''); setOverlay('none'); }}>
@@ -138,6 +142,7 @@ export function GameView({ session, settings, onSettings, onQuit }: {
                 <h2>Paused</h2>
                 <button className="btn primary big" onClick={resume}>Resume</button>
                 <button className="btn" onClick={() => setOverlay('settings')}>Settings</button>
+                {session.kind === 'multi' && <button className="btn" onClick={() => setOverlay('trade')}>Trade with players</button>}
                 <button className="btn" onClick={() => setOverlay('help')}>How to play</button>
                 <button className="btn" onClick={quit}>{session.kind === 'single' ? 'Save & quit to menu' : 'Leave server'}</button>
                 {session.kind === 'single' && <p className="hint small">The game also saves automatically every 30 seconds.</p>}

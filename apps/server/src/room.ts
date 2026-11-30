@@ -1,6 +1,6 @@
 import {
   CHUNK_SIZE, MAX_PLAYERS_PER_ROOM, PLAYER, PROTOCOL_VERSION,
-  type ClientMessage, type PlanetId, type PlayerState, type ServerMessage, type Vec3,
+  type ClientMessage, type PlanetId, type PlayerState, type ServerMessage, type TradeItem, type Vec3,
 } from '@galactic/shared';
 import { Block, RECIPES, itemDef } from '@galactic/shared';
 import {
@@ -72,6 +72,8 @@ export class Room {
   time = 0.3;
   playTime = 0;
   private creatureT = 0;
+  private trades = new Map<number, { id: number; from: string; to: string; give: TradeItem[]; want: TradeItem[]; expires: number }>();
+  private nextTrade = 1;
   private envT = 0;
 
   constructor(
@@ -156,6 +158,7 @@ export class Room {
   leave(id: string) {
     const p = this.players.get(id);
     if (!p) return;
+    for (const t of [...this.trades.values()]) if (t.from === id || t.to === id) this.trades.delete(t.id);
     if (p.accountId) this.leftRecords.push([p.accountId, this.record(p)]);
     else this.savedInventories[p.name] = p.inventory.snapshot();
     this.players.delete(id);
@@ -173,6 +176,8 @@ export class Room {
       case 'break': return this.handleBreak(p, msg);
       case 'place': return this.handlePlace(p, msg);
       case 'attack': return this.handleAttack(p, msg);
+      case 'trade_offer': return this.handleTradeOffer(p, msg);
+      case 'trade_respond': return this.handleTradeRespond(p, msg);
       case 'shoot': return this.handleShoot(p, msg);
       case 'respawn': {
         if (!p.dead) return;
@@ -265,6 +270,68 @@ export class Room {
     if (m.item === 'hoe' && target) { this.afterEdit(p, target.x, target.y, target.z); return; }
     if (m.item === 'seeds') this.crops[`${m.x},${m.y},${m.z}`] = this.playTime;
     this.afterEdit(p, m.x, m.y, m.z);
+  }
+
+  // ───────────── player trading (atomic, validated) ─────────────
+
+  private cleanItems(list: unknown): TradeItem[] | null {
+    if (!Array.isArray(list) || list.length > 8) return null;
+    const out: TradeItem[] = [];
+    for (const x of list) {
+      const it = x as TradeItem;
+      if (!it || typeof it.item !== 'string' || !itemDef(it.item) || !Number.isInteger(it.count) || it.count < 1 || it.count > 999) return null;
+      out.push({ item: it.item, count: it.count });
+    }
+    return out;
+  }
+
+  private hasAll(inv: Inventory, items: TradeItem[]) {
+    const need = new Map<string, number>();
+    for (const i of items) need.set(i.item, (need.get(i.item) ?? 0) + i.count);
+    return [...need].every(([item, n]) => inv.count(item) >= n);
+  }
+
+  private handleTradeOffer(p: ServerPlayer, m: Extract<ClientMessage, { t: 'trade_offer' }>) {
+    const give = this.cleanItems(m.give), want = this.cleanItems(m.want);
+    const to = this.players.get(String(m.to));
+    const fail = (reason: string) => p.conn.send({ t: 'trade_result', id: 0, status: 'failed', reason });
+    if (!give || !want || (!give.length && !want.length)) return fail('Invalid offer');
+    if (!to || to.id === p.id) return fail('That player is not here');
+    if (!this.hasAll(p.inventory, give)) return fail('You do not have those items');
+    if ([...this.trades.values()].filter((t) => t.from === p.id).length >= 3) return fail('You already have 3 open offers');
+    const id = this.nextTrade++;
+    this.trades.set(id, { id, from: p.id, to: to.id, give, want, expires: this.now() + 60_000 });
+    to.conn.send({ t: 'trade_offer', id, from: { id: p.id, name: p.name }, give, want });
+    p.conn.send({ t: 'trade_result', id, status: 'sent' });
+  }
+
+  private handleTradeRespond(p: ServerPlayer, m: Extract<ClientMessage, { t: 'trade_respond' }>) {
+    const t = this.trades.get(Number(m.id));
+    if (!t || t.to !== p.id) return;
+    this.trades.delete(t.id);
+    const from = this.players.get(t.from);
+    const notify = (status: 'accepted' | 'declined' | 'failed' | 'expired', reason?: string) => {
+      from?.conn.send({ t: 'trade_result', id: t.id, status, reason });
+      p.conn.send({ t: 'trade_result', id: t.id, status, reason });
+    };
+    if (!m.accept) return notify('declined');
+    if (!from) return notify('failed', 'The other player left');
+    if (t.expires < this.now()) return notify('expired');
+    if (!this.hasAll(from.inventory, t.give)) return notify('failed', `${from.name} no longer has the offered items`);
+    if (!this.hasAll(p.inventory, t.want)) return notify('failed', 'You do not have the requested items');
+    // Dry run on copies so a full inventory can never lose or duplicate items.
+    const a = new Inventory(from.inventory.slots.length), b = new Inventory(p.inventory.slots.length);
+    a.load(from.inventory.snapshot()); b.load(p.inventory.snapshot());
+    for (const i of t.give) a.remove(i.item, i.count);
+    for (const i of t.want) b.remove(i.item, i.count);
+    if (t.want.some((i) => a.add(i.item, i.count) > 0)) return notify('failed', `${from.name}'s inventory is full`);
+    if (t.give.some((i) => b.add(i.item, i.count) > 0)) return notify('failed', 'Your inventory is full');
+    from.inventory.load(a.snapshot());
+    p.inventory.load(b.snapshot());
+    from.conn.send({ t: 'inventory', inventory: from.inventory.snapshot() });
+    p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
+    this.dirty = true;
+    notify('accepted');
   }
 
   private sendVitals(p: ServerPlayer) {
@@ -450,7 +517,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   try {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return null;
-    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'use', 'attack', 'trade'].includes(m.t)) return null;
+    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'attack', 'shoot', 'respawn', 'trade_offer', 'trade_respond'].includes(m.t)) return null;
     return m as ClientMessage;
   } catch {
     return null;

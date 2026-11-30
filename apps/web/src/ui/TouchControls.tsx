@@ -5,8 +5,8 @@ import type { Game } from '../game/Game';
  * Touch layout: left virtual joystick, right-side drag to look, and action buttons.
  * Uses pointer events with per-pointer tracking so multiple fingers work at once.
  */
-export function TouchControls({ game, mode, sensitivity, onInventory, onPause }: {
-  game: Game; mode: 'survival' | 'creative'; sensitivity: number; onInventory: () => void; onPause: () => void;
+export function TouchControls({ game, mode, sensitivity, onInventory, onPause, online }: {
+  game: Game; mode: 'survival' | 'creative'; sensitivity: number; onInventory: () => void; onPause: () => void; online?: boolean;
 }) {
   const stickRef = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
@@ -76,6 +76,7 @@ export function TouchControls({ game, mode, sensitivity, onInventory, onPause }:
         <button className="tbtn small" aria-label="Pause" {...tap(onPause)}>❚❚</button>
         <button className="tbtn small" aria-label="Switch camera" {...tap(() => game.action('camera'))}>👁</button>
         <button className="tbtn small" aria-label="Inventory" {...tap(onInventory)}>🎒</button>
+        {online && <button className="tbtn small" aria-label="Trade" {...tap(() => game.uiAction?.('trade'))}>⇄</button>}
       </div>
       <div className="touch-actions">
         <button className="tbtn mine" aria-label="Mine or attack" {...hold(() => { game.input.mining = true; game.input.pressed.add('attack'); }, () => { game.input.mining = false; })}>⛏</button>

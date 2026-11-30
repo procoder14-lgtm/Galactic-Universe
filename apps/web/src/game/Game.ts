@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   Block, PLANETS, PLAYER, RECIPES, blockDef, itemDef, itemForBlock,
-  type InventorySnapshot, type PlayerState, type ServerMessage,
+  type InventorySnapshot, type PlayerState, type ServerMessage, type TradeItem,
 } from '@galactic/shared';
 import {
   CREATURE_KINDS, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
@@ -63,9 +63,12 @@ export interface Hud {
   online: { status: string; players: number } | null;
   chat: ChatLine[];
   underwater: boolean;
+  /** Multiplayer: other players present, and trade offers waiting for my answer. */
+  players: { id: string; name: string }[];
+  tradeOffers: { id: number; from: string; give: TradeItem[]; want: TradeItem[] }[];
 }
 
-interface RemotePlayer { avatar: Avatar; tag: THREE.Sprite; target: THREE.Vector3; yaw: number; pitch: number; lastPos: THREE.Vector3 }
+interface RemotePlayer { name: string; avatar: Avatar; tag: THREE.Sprite; target: THREE.Vector3; yaw: number; pitch: number; lastPos: THREE.Vector3 }
 
 export interface GameOptions {
   save: WorldSave;
@@ -254,7 +257,7 @@ export class Game {
       selected: this.inventory.selected, camera: 'first', flying: false, fps: 0, renderScale: 1, pos: [0, 0, 0], target: null,
       breakProgress: 0, toasts: [], dead: false, nearStation: false, timeLabel: '', weather: 'Clear',
       stats: { chunks: 0, triangles: 0, drawCalls: 0, lodTiles: 0 }, online: opts.net ? { status: 'connected', players: this.remotes.size + 1 } : null,
-      chat: [], underwater: false,
+      chat: [], underwater: false, players: [], tradeOffers: [],
     };
 
     this.detachInput = attachKeyboardMouse(canvas, this.input, {
@@ -482,6 +485,16 @@ export class Game {
     this.emit();
   }
 
+  sendTrade(to: string, give: TradeItem[], want: TradeItem[]) {
+    this.opts.net?.client.send({ t: 'trade_offer', to, give, want });
+  }
+
+  respondTrade(id: number, accept: boolean) {
+    this.opts.net?.client.send({ t: 'trade_respond', id, accept });
+    this.hud.tradeOffers = this.hud.tradeOffers.filter((o) => o.id !== id);
+    this.emit();
+  }
+
   sendChat(text: string) {
     this.opts.net?.client.send({ t: 'chat', text });
   }
@@ -574,6 +587,19 @@ export class Game {
           this.emit();
           break;
         case 'error': this.toast(m.message, 'warn'); break;
+        case 'trade_offer':
+          this.hud.tradeOffers = [...this.hud.tradeOffers.filter((o) => o.id !== m.id), { id: m.id, from: m.from.name, give: m.give, want: m.want }];
+          this.audio.play('quest');
+          this.toast(`${m.from.name} sent you a trade offer`, 'good');
+          this.uiAction?.('trade-incoming');
+          break;
+        case 'trade_result':
+          this.hud.tradeOffers = this.hud.tradeOffers.filter((o) => o.id !== m.id);
+          if (m.status === 'sent') this.toast('Trade offer sent');
+          else if (m.status === 'accepted') { this.toast('Trade completed!', 'good'); this.audio.play('craft'); }
+          else this.toast(`Trade ${m.status}${m.reason ? `: ${m.reason}` : ''}`, 'warn');
+          this.emit();
+          break;
         case 'creatures':
           this.creatures.set(m.list.map(([id, k, x, y, z, yaw, hurt]) => ({ id, kind: CREATURE_KINDS[k] ?? 'grazer', x, y, z, yaw, hurt: hurt === 1 })));
           break;
@@ -604,7 +630,7 @@ export class Game {
     avatar.root.add(tag);
     avatar.root.position.set(pl.pos.x, pl.pos.y, pl.pos.z);
     this.scene.add(avatar.root);
-    const r: RemotePlayer = { avatar, tag, target: new THREE.Vector3(pl.pos.x, pl.pos.y, pl.pos.z), yaw: pl.yaw, pitch: pl.pitch, lastPos: new THREE.Vector3(pl.pos.x, pl.pos.y, pl.pos.z) };
+    const r: RemotePlayer = { name: pl.name, avatar, tag, target: new THREE.Vector3(pl.pos.x, pl.pos.y, pl.pos.z), yaw: pl.yaw, pitch: pl.pitch, lastPos: new THREE.Vector3(pl.pos.x, pl.pos.y, pl.pos.z) };
     this.remotes.set(pl.id, r);
     return r;
   }
@@ -1234,6 +1260,7 @@ export class Game {
       nearStation: this.isNearStation(),
       timeLabel: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
       weather: this.weather?.raining ? (PLANETS[this.world.planet].id === 'glacius' ? 'Snow' : 'Rain') : 'Clear',
+      players: [...this.remotes.entries()].map(([id, r]) => ({ id, name: r.name })),
       stats: { chunks: st.chunks, triangles: st.triangles, drawCalls: this.renderer.info.render.calls, lodTiles: this.lod.tileCount },
     } satisfies Partial<Hud>);
     this.emit();

@@ -109,3 +109,50 @@ describe('creatures and combat (server-authoritative)', () => {
     expect(p.vitals.health).toBe(20);
   });
 });
+
+describe('player trading', () => {
+  const two = () => {
+    const room = new Room('t', 7, 'verdania');
+    const ca = conn(), cb = conn();
+    const a = room.join(ca, 'Ann', PROTOCOL_VERSION)!, b = room.join(cb, 'Ben', PROTOCOL_VERSION)!;
+    return { room, a, b, ca, cb };
+  };
+  it('swaps items atomically when accepted', () => {
+    const { room, a, b, cb, ca } = two();
+    a.inventory.add('star_crystal', 3);
+    b.inventory.add('iron_ingot', 5);
+    room.handle(a.id, { t: 'trade_offer', to: b.id, give: [{ item: 'star_crystal', count: 2 }], want: [{ item: 'iron_ingot', count: 4 }] });
+    const offer = cb.sent.find((m) => m.t === 'trade_offer');
+    expect(offer && offer.t === 'trade_offer' && offer.from.name).toBe('Ann·guest');
+    room.handle(b.id, { t: 'trade_respond', id: (offer as { id: number }).id, accept: true });
+    expect(a.inventory.count('star_crystal')).toBe(1);
+    expect(a.inventory.count('iron_ingot')).toBe(4);
+    expect(b.inventory.count('star_crystal')).toBe(2);
+    expect(b.inventory.count('iron_ingot')).toBe(1);
+    expect(ca.sent.some((m) => m.t === 'trade_result' && m.status === 'accepted')).toBe(true);
+  });
+  it('rejects offers of items you do not own, and fails safely if items vanished', () => {
+    const { room, a, b, ca, cb } = two();
+    room.handle(a.id, { t: 'trade_offer', to: b.id, give: [{ item: 'blaster', count: 1 }], want: [] });
+    expect(ca.sent.some((m) => m.t === 'trade_result' && m.status === 'failed')).toBe(true);
+    a.inventory.add('coal', 2);
+    room.handle(a.id, { t: 'trade_offer', to: b.id, give: [{ item: 'coal', count: 2 }], want: [] });
+    a.inventory.remove('coal', 2); // spent before Ben accepts
+    const offer = cb.sent.find((m) => m.t === 'trade_offer') as { id: number };
+    const bBefore = JSON.stringify(b.inventory.snapshot());
+    room.handle(b.id, { t: 'trade_respond', id: offer.id, accept: true });
+    expect(JSON.stringify(b.inventory.snapshot())).toBe(bBefore);
+    expect(cb.sent.some((m) => m.t === 'trade_result' && m.status === 'failed')).toBe(true);
+  });
+  it('only the recipient can accept, and junk payloads are refused', () => {
+    const { room, a, b, cb } = two();
+    a.inventory.add('coal', 1);
+    room.handle(a.id, { t: 'trade_offer', to: b.id, give: [{ item: 'coal', count: 1 }], want: [] });
+    const offer = cb.sent.find((m) => m.t === 'trade_offer') as { id: number };
+    room.handle(a.id, { t: 'trade_respond', id: offer.id, accept: true }); // sender can't self-accept
+    expect(b.inventory.count('coal')).toBe(0);
+    room.handle(a.id, { t: 'trade_offer', to: b.id, give: [{ item: 'coal', count: -5 }], want: [] } as never);
+    room.handle(a.id, { t: 'trade_offer', to: b.id, give: 'lots' as never, want: [] });
+    expect(cb.sent.filter((m) => m.t === 'trade_offer').length).toBe(1);
+  });
+});

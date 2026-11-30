@@ -257,3 +257,4 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .mission-tracker b { color: var(--accent); }
 @media (orientation: portrait) and (pointer: coarse) { .mission-tracker { top: calc(70px + var(--safe-t)); } }
 .inv-head { gap: 0.8em; } .inv-head > div { flex: 1; min-width: 0; } .inv-head > .btn { flex: none; align-self: flex-start; }
+.inv-head { display: flex; justify-content: space-between; align-items: flex-start; } .inv-head > h2 { flex: 1; }

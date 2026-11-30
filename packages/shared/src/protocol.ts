@@ -21,6 +21,8 @@ export type ClientMessage =
   /** Ranged shot along a direction from the player's eye. */
   | { t: 'shoot'; dir: Vec3; item: string; seq: number }
   | { t: 'respawn' }
+  | { t: 'trade_offer'; to: string; give: TradeItem[]; want: TradeItem[] }
+  | { t: 'trade_respond'; id: number; accept: boolean }
   | { t: 'craft'; recipe: string; seq: number }
   | { t: 'eat'; slot: number; seq: number }
   | { t: 'chat'; text: string };
@@ -42,6 +44,8 @@ export type ServerMessage =
   | { t: 'vitals'; health: number; hunger: number; dead: boolean }
   | { t: 'env'; time: number }
   | { t: 'shot'; from: string; origin: Vec3; dir: Vec3; dist: number }
+  | { t: 'trade_offer'; id: number; from: { id: string; name: string }; give: TradeItem[]; want: TradeItem[] }
+  | { t: 'trade_result'; id: number; status: 'sent' | 'accepted' | 'declined' | 'failed' | 'expired'; reason?: string }
   | { t: 'player_join'; player: PlayerState }
   | { t: 'player_leave'; id: string }
   | { t: 'players'; players: PlayerState[] }
@@ -53,5 +57,6 @@ export type ServerMessage =
   | { t: 'error'; message: string };
 
 export type InventorySnapshot = ({ item: string; count: number } | null)[];
+export interface TradeItem { item: string; count: number }
 
 export const PROTOCOL_VERSION = 2;
