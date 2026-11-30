@@ -26,6 +26,15 @@ export enum Block {
   AlienMoss = 24,
   Basalt = 25,
   WheatSprout = 26,
+  DarkAlloy = 27,
+  Conduit = 28,
+  LabTile = 29,
+  AlienStem = 30,
+  AlienCap = 31,
+  RedCrystal = 32,
+  Reactor = 33,
+  Beacon = 34,
+  Fungus = 35,
 }
 
 export interface BlockDef {
@@ -92,6 +101,17 @@ export const BLOCKS: Record<number, BlockDef> = {
   [Block.WheatSprout]: d(Block.WheatSprout, 'Wheat Sprout', 0x6ab040, 0x6ab040, 0x6ab040, {
     solid: false, transparent: true, plant: true, hardness: 0.05, drop: 'seeds',
   }),
+  // Enemy fortresses / labs (operations)
+  [Block.DarkAlloy]: d(Block.DarkAlloy, 'Dark Alloy', 0x2a2d38, 0x23262f, 0x1e2028, { hardness: 4, drop: 'plasteel' }),
+  [Block.Conduit]: d(Block.Conduit, 'Energy Conduit', 0xff4a5a, 0xe0384a, 0xc0303f, { hardness: 2.5, emissive: true, drop: 'neuro_core' }),
+  [Block.LabTile]: d(Block.LabTile, 'Lab Tile', 0xe8eef6, 0xd8e0ea, 0xc8d0da, { hardness: 1.5, drop: 'metal_plate' }),
+  [Block.Reactor]: d(Block.Reactor, 'Reactor Core', 0x6ff0ff, 0x4ad8f0, 0x40c0d8, { hardness: Infinity, emissive: true, drop: null }),
+  [Block.Beacon]: d(Block.Beacon, 'Survey Beacon', 0x9cff7a, 0x7ae060, 0x60c050, { hardness: Infinity, emissive: true, drop: null }),
+  // Alien flora
+  [Block.AlienStem]: d(Block.AlienStem, 'Alien Stalk', 0xd8b8c8, 0xc89cb4, 0xb88ca4, { hardness: 1 }),
+  [Block.AlienCap]: d(Block.AlienCap, 'Glowcap', 0xc23a7a, 0xa8306a, 0x7a2050, { hardness: 0.6, emissive: true, drop: 'neuro_core' }),
+  [Block.RedCrystal]: d(Block.RedCrystal, 'Ember Crystal', 0xff5a3a, 0xe8442c, 0xc83a24, { hardness: 3, emissive: true, drop: 'rift_shard' }),
+  [Block.Fungus]: d(Block.Fungus, 'Spore Tuft', 0xffb35a, 0xe89a40, 0xe89a40, { solid: false, transparent: true, plant: true, hardness: 0.05, drop: null }),
 };
 
 /** Blocks drawn in the alpha-blended pass. */

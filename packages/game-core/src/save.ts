@@ -1,6 +1,7 @@
 import { SAVE_VERSION, PLANETS, type InventorySnapshot, type PlanetId } from '@galactic/shared';
 import type { GameMode, Vitals } from './survival.js';
 import type { MissionState } from './missions.js';
+import { newProgression, type Progression } from './progression.js';
 
 export interface PlayerSave {
   pos: [number, number, number];
@@ -50,7 +51,13 @@ export interface WorldSaveV3 extends Omit<WorldSaveV2, 'version'> {
   homePlanet?: PlanetId;
 }
 
-export type WorldSave = WorldSaveV3;
+/** v4 adds exosuit progression (rank, suits, abilities, weapon upgrades, looks). */
+export interface WorldSaveV4 extends Omit<WorldSaveV3, 'version'> {
+  version: 4;
+  progression: Progression;
+}
+
+export type WorldSave = WorldSaveV4;
 
 /** v1 saves (prototype format): no planet, mode, vitals or crops; edits as tuples. */
 export interface WorldSaveV1 {
@@ -87,6 +94,11 @@ const MIGRATIONS: Record<number, (s: AnySave) => AnySave> = {
     };
     return out as unknown as AnySave;
   },
+  3: (raw) => {
+    const s = raw as unknown as WorldSaveV3;
+    const out: WorldSaveV4 = { ...s, version: 4, progression: newProgression() };
+    return out as unknown as AnySave;
+  },
   2: (raw) => {
     const s = raw as unknown as WorldSaveV2;
     const out: WorldSaveV3 = {
@@ -120,7 +132,8 @@ export function migrateSave(input: unknown): WorldSave {
 export function newWorldSave(opts: { id: string; name: string; seed: number; planet: PlanetId; mode: GameMode }): WorldSave {
   const now = Date.now();
   return {
-    version: 3,
+    version: 4,
+    progression: newProgression(),
     missions: { active: [], completed: [], credits: 0 },
     outpostBuilt: false,
     kills: {},

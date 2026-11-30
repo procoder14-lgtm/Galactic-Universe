@@ -169,7 +169,7 @@ describe('save migration', () => {
       edits: { '0,0': [[10, 3], [20, 0]] },
     };
     const s = migrateSave(v1);
-    expect(s.version).toBe(3);
+    expect(s.version).toBe(4);
     expect(s.missions.credits).toBe(0);
     expect(s.outpostBuilt).toBe(true);
     expect(s.edits['0,0']).toEqual([10, 3, 20, 0]);

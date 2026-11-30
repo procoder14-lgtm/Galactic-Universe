@@ -23,6 +23,11 @@ for (const def of Object.values(BLOCKS)) {
 PASS[Block.Air] = 1;
 EMIT[Block.Lamp] = 15;
 EMIT[Block.CrystalOre] = 7;
+EMIT[Block.Conduit] = 12;
+EMIT[Block.Reactor] = 15;
+EMIT[Block.Beacon] = 14;
+EMIT[Block.AlienCap] = 9;
+EMIT[Block.RedCrystal] = 10;
 
 export interface LightVolume { sky: Uint8Array; block: Uint8Array }
 

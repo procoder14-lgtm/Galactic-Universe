@@ -59,7 +59,7 @@ describe('save v3 + outpost', () => {
       edits: { '0,0': [1, 2] }, crops: {},
     };
     const s = migrateSave(v2);
-    expect(s.version).toBe(3);
+    expect(s.version).toBe(4);
     expect(s.edits).toEqual({ '0,0': [1, 2] });
     expect(s.otherPlanets).toEqual({});
     expect(s.outpostBuilt).toBe(true);
