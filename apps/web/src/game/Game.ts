@@ -310,7 +310,7 @@ export class Game {
       isPlaying: () => !this.paused && !this.uiOpen && !this.hud.dead,
       sensitivity: () => this.opts.settings.sensitivity,
     });
-    if (opts.net) this.bindNet(opts.net.client);
+    if (opts.net) { this.bindNet(opts.net.client); this.saveMpLoadout(); }
 
     canvas.addEventListener('webglcontextlost', this.onContextLost, false);
     window.addEventListener('resize', this.onResize);
@@ -608,6 +608,7 @@ export class Game {
           this.inventory.load(m.inventory);
           this.syncInventory();
           this.sky.time = m.time;
+          this.saveMpLoadout();
           this.toast('Reconnected', 'good');
           break;
         case 'player_join': if (m.player.id !== this.myId) this.addRemote(m.player); break;
@@ -653,6 +654,29 @@ export class Game {
           else if (m.status === 'accepted') { this.toast('Trade completed!', 'good'); this.audio.play('craft'); }
           else this.toast(`Trade ${m.status}${m.reason ? `: ${m.reason}` : ''}`, 'warn');
           this.emit();
+          break;
+        case 'fx': {
+          const c = m.color;
+          if (m.ability === 'pulse' || m.ability === 'slam') { this.vfx.ring(m.pos.x, m.pos.y - 1, m.pos.z, m.radius, c); this.vfx.burst(m.pos.x, m.pos.y, m.pos.z, m.radius * 0.5, c); }
+          else if (m.ability === 'restore') this.vfx.ring(m.pos.x, m.pos.y - 1, m.pos.z, m.radius, 0x40e0a0, 0.7);
+          else this.vfx.burst(m.pos.x, m.pos.y, m.pos.z, 1.4, c);
+          if (m.ability === 'restore' && Math.hypot(m.pos.x - this.body.x, m.pos.z - this.body.z) <= m.radius) this.toast('An ally restored your shields', 'good');
+          break;
+        }
+        case 'look': {
+          const r = this.remotes.get(m.id);
+          if (!r || !SUITS[m.suit as SuitId]) break;
+          const pos = r.avatar.root.position.clone();
+          this.scene.remove(r.avatar.root);
+          r.avatar.dispose();
+          r.avatar = new Avatar(m.look.primary, m.look.accent, { helmet: m.look.helmet, suit: m.suit });
+          r.avatar.root.add(r.tag);
+          r.avatar.root.position.copy(pos);
+          this.scene.add(r.avatar.root);
+          break;
+        }
+        case 'exo':
+          this.combat.energy = m.energy; this.combat.shield = m.shield; this.combat.overshield = m.overshield; this.combat.veilT = m.veil;
           break;
         case 'creatures':
           this.creatures.set(m.list.map(([id, k, x, y, z, yaw, flags]) => ({ id, kind: CREATURE_KINDS[k] ?? 'grazer', x, y, z, yaw, hurt: (flags & 1) === 1, flags })));
@@ -1904,7 +1928,7 @@ export class Game {
     const swing = this.swingT > 0 ? Math.sin((this.swingT / 0.25) * Math.PI) * 0.25 : 0;
     if (weapon && item !== 'energy_blade') {
       // Guns sit lower-right and recoil backwards instead of swinging.
-      this.held.position.set(0.28, -0.3 + bob, -0.6 + swing * 0.4);
+      this.held.position.set(0.24, -0.24 + bob, -0.5 + swing * 0.3);
       this.held.rotation.set(swing * 0.6, 0.04, 0);
     } else {
       this.held.position.set(0.36, -0.32 + bob - swing * 0.3, -0.55 - swing * 0.2);

@@ -52,6 +52,8 @@ export function buildViewModel(item: string | null): THREE.Group {
       } else part(g, 0.22, 0.22, 0.22, lam(def.color), 0, 0, 0);
     }
   }
+  // Weapons are modelled at a comfortable size, then scaled so they never dominate a small screen.
+  if (def.kind === 'weapon') g.scale.setScalar(item === 'energy_blade' ? 0.75 : 0.55);
   return g;
 }
 

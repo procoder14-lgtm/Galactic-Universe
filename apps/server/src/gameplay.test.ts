@@ -50,6 +50,7 @@ describe('creatures and combat (server-authoritative)', () => {
 
   it('melee only hits in reach, respects cooldown, and drops loot on kill', () => {
     const { room, p, advance } = setup();
+    room.handle(p.id, { t: 'loadout', suit: 'bulwark', look: { primary: 0, accent: 0, helmet: 0 } }); // neutral damage passive
     const far = room.creatures.spawnAt('grazer', p.pos.x + 20, p.pos.y, p.pos.z);
     advance(1000);
     room.handle(p.id, { t: 'attack', creature: far.id, item: null, seq: 1 });
@@ -94,6 +95,7 @@ describe('creatures and combat (server-authoritative)', () => {
   it('hostile creatures damage players; death blocks actions until respawn', () => {
     const { room, c, p } = setup();
     p.vitals.health = 2;
+    p.combat.shield = 0; p.combat.sinceHit = 0; // shields down
     const s = room.creatures.spawnAt('stalker', p.pos.x + 0.9, p.pos.y, p.pos.z);
     s.ai = 'attack'; s.target = p.id;
     room.time = 0; // midnight
@@ -154,5 +156,72 @@ describe('player trading', () => {
     room.handle(a.id, { t: 'trade_offer', to: b.id, give: [{ item: 'coal', count: -5 }], want: [] } as never);
     room.handle(a.id, { t: 'trade_offer', to: b.id, give: 'lots' as never, want: [] });
     expect(cb.sent.filter((m) => m.t === 'trade_offer').length).toBe(1);
+  });
+});
+
+describe('exosuits in multiplayer (server-authoritative)', () => {
+  const setup2 = () => {
+    let t = 0;
+    const room = new Room('x', 4242, 'verdania', undefined, () => t);
+    const ca = conn(), cb = conn();
+    const a = room.join(ca, 'Ann', PROTOCOL_VERSION)!, b = room.join(cb, 'Ben', PROTOCOL_VERSION)!;
+    return { room, a, b, ca, cb, adv: (ms: number) => { t += ms; } };
+  };
+  const at = (p: { pos: { x: number; y: number; z: number } }) => ({ ...p.pos });
+
+  it('loadout is validated and broadcast; bogus suits ignored', () => {
+    const { room, a, cb } = setup2();
+    room.handle(a.id, { t: 'loadout', suit: 'bulwark', look: { primary: 0x123456, accent: 0xffffff, helmet: 2 } });
+    expect(a.combat.suit).toBe('bulwark');
+    expect(cb.sent.some((m) => m.t === 'look' && m.suit === 'bulwark' && m.look.helmet === 2)).toBe(true);
+    room.handle(a.id, { t: 'loadout', suit: 'godmode', look: { primary: 1, accent: 1, helmet: 0 } });
+    expect(a.combat.suit).toBe('bulwark');
+  });
+
+  it('Pulse Wave damages creatures server-side and respects energy/cooldown', () => {
+    const { room, a, cb } = setup2();
+    const c = room.creatures.spawnAt('scuttler', a.pos.x + 2, a.pos.y, a.pos.z);
+    room.handle(a.id, { t: 'ability', ability: 'pulse', rank: 3, pos: at(a), dir: { x: 0, y: 0, z: -1 } });
+    expect(room.creatures.get(c.id)).toBeUndefined();
+    expect(cb.sent.some((m) => m.t === 'fx' && m.ability === 'pulse')).toBe(true);
+    const e = a.combat.energy;
+    room.handle(a.id, { t: 'ability', ability: 'pulse', rank: 1, pos: at(a), dir: { x: 0, y: 0, z: -1 } });
+    expect(a.combat.energy).toBe(e); // on cooldown: nothing spent
+    room.handle(a.id, { t: 'ability', ability: 'veil', rank: 1, pos: at(a), dir: { x: 0, y: 0, z: -1 } }); // not a Striker ability
+    expect(a.combat.veilT).toBe(0);
+  });
+
+  it('Restore heals nearby allies; shields absorb creature hits; Veil hides from creatures', () => {
+    const { room, a, b } = setup2();
+    room.handle(a.id, { t: 'loadout', suit: 'aegis', look: { primary: 0, accent: 0, helmet: 0 } });
+    a.combat.energy = 110;
+    b.vitals.health = 5;
+    b.pos = { ...a.pos, x: a.pos.x + 2 };
+    room.handle(a.id, { t: 'ability', ability: 'restore', rank: 1, pos: at(a), dir: { x: 0, y: 0, z: -1 } });
+    expect(b.vitals.health).toBe(11);
+    b.combat.shield = 10; b.combat.sinceHit = 0;
+    const s = room.creatures.spawnAt('scuttler', b.pos.x + 0.9, b.pos.y, b.pos.z);
+    s.ai = 'attack'; s.target = b.id;
+    for (let i = 0; i < 15; i++) { s.body.x = b.pos.x + 0.9; s.body.z = b.pos.z; s.body.y = b.pos.y; room.tick(0.1); }
+    expect(b.vitals.health).toBe(11); // shield took it
+    room.handle(a.id, { t: 'loadout', suit: 'nightveil', look: { primary: 0, accent: 0, helmet: 0 } });
+    a.combat.energy = 120;
+    room.handle(a.id, { t: 'ability', ability: 'veil', rank: 1, pos: at(a), dir: { x: 0, y: 0, z: -1 } });
+    expect(a.combat.veilT).toBeGreaterThan(0);
+  });
+
+  it('dash/blink get a movement allowance; plain teleports are still corrected', () => {
+    const { room, a, ca, adv } = setup2();
+    room.handle(a.id, { t: 'loadout', suit: 'nightveil', look: { primary: 0, accent: 0, helmet: 0 } });
+    a.combat.energy = 120;
+    adv(1000);
+    room.handle(a.id, { t: 'ability', ability: 'blink', rank: 1, pos: at(a), dir: { x: 1, y: 0, z: 0 } });
+    adv(100);
+    const before = ca.sent.filter((m) => m.t === 'correct').length;
+    room.handle(a.id, { t: 'move', pos: { x: a.pos.x + 12, y: a.pos.y, z: a.pos.z }, yaw: 0, pitch: 0, seq: 1 });
+    expect(ca.sent.filter((m) => m.t === 'correct').length).toBe(before);
+    adv(2000);
+    room.handle(a.id, { t: 'move', pos: { x: a.pos.x + 60, y: a.pos.y, z: a.pos.z }, yaw: 0, pitch: 0, seq: 2 });
+    expect(ca.sent.filter((m) => m.t === 'correct').length).toBe(before + 1);
   });
 });

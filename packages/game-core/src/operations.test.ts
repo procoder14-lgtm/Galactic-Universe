@@ -108,3 +108,18 @@ describe('operation structures', () => {
     expect(w.getBlock(-20, a.y - 1, -20)).toBe(Block.Basalt);
   });
 });
+
+import { TerrainGenerator } from './terrain.js';
+describe('alien flora', () => {
+  const count = (planet: 'umbra' | 'rubra' | 'glacius', ids: number[]) => {
+    const g = new TerrainGenerator(11, planet);
+    let n = 0;
+    for (let cx = -4; cx < 4; cx++) for (let cz = -4; cz < 4; cz++) for (const b of g.generate(cx, cz)) if (ids.includes(b)) n++;
+    return n;
+  };
+  it('Umbra grows glowcaps, Rubra crystal spires, Glacius ice spikes', () => {
+    expect(count('umbra', [Block.AlienCap])).toBeGreaterThan(20);
+    expect(count('rubra', [Block.RedCrystal])).toBeGreaterThan(5);
+    expect(count('glacius', [Block.Ice])).toBeGreaterThan(0);
+  });
+});

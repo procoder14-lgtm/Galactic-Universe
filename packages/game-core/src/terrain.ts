@@ -84,6 +84,7 @@ export class TerrainGenerator {
     }
 
     if (p.treeChance > 0) this.placeTrees(out, cx, cz);
+    this.placeFlora(out, cx, cz);
     return out;
   }
 
@@ -147,6 +148,69 @@ export class TerrainGenerator {
       }
     }
     return { x: 0.5, y: this.spawnHeight(0, 0), z: 0.5 };
+  }
+
+  /**
+   * Alien flora per planet (deterministic, may cross chunk borders like trees):
+   * Umbra — giant glowcap mushrooms + spore tufts; Rubra — ember-crystal spires and rock needles;
+   * Glacius — ice spikes. Kept sparse so meshes stay cheap.
+   */
+  private placeFlora(out: Uint8Array, cx: number, cz: number) {
+    const p = this.planet;
+    if (p.id === 'verdania' || p.kind === 'station') return;
+    const ox = cx * CHUNK_SIZE, oz = cz * CHUNK_SIZE;
+    const put = (bx: number, by: number, bz: number, id: number, onlyAir = true) => {
+      const lx = bx - ox, lz = bz - oz;
+      if (lx < 0 || lz < 0 || lx >= CHUNK_SIZE || lz >= CHUNK_SIZE || by < 1 || by >= WORLD_HEIGHT) return;
+      const idx = blockIndex(lx, by, lz);
+      if (onlyAir && out[idx] !== Block.Air) return;
+      out[idx] = id;
+    };
+    const M = 5; // margin: largest feature radius
+    for (let tz = -M; tz < CHUNK_SIZE + M; tz++)
+      for (let tx = -M; tx < CHUNK_SIZE + M; tx++) {
+        const x = ox + tx, z = oz + tz;
+        const r = hash3(this.seed ^ 0x2545f491, x, 7, z);
+        const r2 = hash3(this.seed ^ 0x68e31da4, x, 3, z);
+        if (p.id === 'umbra') {
+          if (r < 0.0035) {
+            const h = this.heightAt(x, z);
+            const stem = 6 + Math.floor(r2 * 7), capR = 2 + Math.floor(r2 * 3);
+            for (let y = h + 1; y <= h + stem; y++) put(x, y, z, Block.AlienStem);
+            for (let dy = 0; dy <= 1; dy++) {
+              const rr = capR - dy;
+              for (let dz = -rr; dz <= rr; dz++) for (let dx = -rr; dx <= rr; dx++)
+                if (dx * dx + dz * dz <= rr * rr + 1) put(x + dx, h + stem + dy, z + dz, Block.AlienCap);
+            }
+          } else if (r < 0.04 && tx >= 0 && tz >= 0 && tx < CHUNK_SIZE && tz < CHUNK_SIZE) {
+            const h = this.heightAt(x, z);
+            put(x, h + 1, z, Block.Fungus);
+          }
+        } else if (p.id === 'rubra') {
+          if (r < 0.0025) {
+            // Leaning rock needle with a crystal tip.
+            const h = this.heightAt(x, z), height = 10 + Math.floor(r2 * 14);
+            const lean = (hash3(this.seed, x, 9, z) - 0.5) * 0.25;
+            for (let y = 0; y < height; y++) {
+              const rad = Math.max(0, Math.floor(2.4 * (1 - y / height)));
+              const sx = Math.round(x + lean * y), sz = Math.round(z + lean * y * 0.5);
+              for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++)
+                if (dx * dx + dz * dz <= rad * rad) put(sx + dx, h + 1 + y, sz + dz, y >= height - 2 ? Block.RedCrystal : Block.RedRock);
+            }
+          } else if (r < 0.006) {
+            const h = this.heightAt(x, z), height = 2 + Math.floor(r2 * 4);
+            for (let y = 1; y <= height; y++) put(x, h + y, z, Block.RedCrystal);
+          }
+        } else if (p.id === 'glacius') {
+          if (r < 0.003) {
+            const h = this.heightAt(x, z), height = 5 + Math.floor(r2 * 9);
+            for (let y = 0; y < height; y++) {
+              const rad = Math.floor(1.6 * (1 - y / height));
+              for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) if (Math.abs(dx) + Math.abs(dz) <= rad) put(x + dx, h + 1 + y, z + dz, Block.Ice);
+            }
+          }
+        }
+      }
   }
 
   /** A safe spawn height (top solid block + 1) at the given column. */

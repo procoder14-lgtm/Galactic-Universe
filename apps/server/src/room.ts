@@ -6,6 +6,7 @@ import { Block, RECIPES, itemDef } from '@galactic/shared';
 import {
   CreatureSim, Inventory, MELEE_RANGE, World, chunkKey, craft, creatureToNet, eat as eatFood, growCrops, isRanged,
   meleeCooldown, meleeDamage, raycastVoxels, tickVitals, tryBreak, tryPlace, worldToChunk, type ActorState,
+  ABILITIES, SUITS, absorbDamage, castAbility, damageMultiplier, newCombatState, tickCombat, type CombatState, type SuitId,
 } from '@galactic/game-core';
 import type { PlayerRecord } from './store.js';
 
@@ -34,6 +35,13 @@ interface ServerPlayer {
   dead: boolean;
   lastAttackAt: number;
   movedRecently: boolean;
+  /** Server-side exosuit state (multiplayer loadouts are free; abilities run at rank 1). */
+  combat: CombatState;
+  look: { primary: number; accent: number; helmet: number };
+  /** Movement allowance after a dash/blink: extra distance accepted until `burstUntil`. */
+  burstUntil: number;
+  burstDist: number;
+  exoT: number;
 }
 
 export interface RoomSnapshot {
@@ -135,6 +143,8 @@ export class Room {
       inventory: inv, editTokens: MAX_EDITS_PER_SEC, lastTokenAt: this.now(),
       vitals: { health: rec?.vitals?.health ?? 20, hunger: rec?.vitals?.hunger ?? 20, stamina: 100 }, vitalsAcc: { regen: 0, starve: 0 },
       dead: false, lastAttackAt: 0, movedRecently: false,
+      combat: newCombatState('striker'), look: { primary: SUITS.striker.colors[0], accent: SUITS.striker.colors[1], helmet: 0 },
+      burstUntil: 0, burstDist: 0, exoT: 0,
     };
     this.players.set(p.id, p);
     const edits: [number, number, number, number][] = [];
@@ -151,6 +161,7 @@ export class Room {
     });
     conn.send({ t: 'vitals', health: p.vitals.health, hunger: p.vitals.hunger, dead: false });
     this.broadcast({ t: 'player_join', player: publicState(p) }, p.id);
+    for (const o of this.players.values()) if (o.id !== p.id) conn.send({ t: 'look', id: o.id, suit: o.combat.suit, look: o.look });
     this.broadcast({ t: 'chat', from: 'server', text: `${name} joined` });
     return p;
   }
@@ -176,6 +187,8 @@ export class Room {
       case 'break': return this.handleBreak(p, msg);
       case 'place': return this.handlePlace(p, msg);
       case 'attack': return this.handleAttack(p, msg);
+      case 'loadout': return this.handleLoadout(p, msg);
+      case 'ability': return this.handleAbility(p, msg);
       case 'trade_offer': return this.handleTradeOffer(p, msg);
       case 'trade_respond': return this.handleTradeRespond(p, msg);
       case 'shoot': return this.handleShoot(p, msg);
@@ -183,6 +196,7 @@ export class Room {
         if (!p.dead) return;
         p.dead = false;
         p.vitals = { health: 20, hunger: Math.max(p.vitals.hunger, 12), stamina: 100 };
+        p.combat = newCombatState(p.combat.suit);
         p.pos = { ...this.world.findSpawn() };
         p.conn.send({ t: 'correct', pos: p.pos });
         this.sendVitals(p);
@@ -216,8 +230,10 @@ export class Room {
     const dx = msg.pos.x - p.pos.x, dz = msg.pos.z - p.pos.z, dy = msg.pos.y - p.pos.y;
     const horiz = Math.hypot(dx, dz);
     // Generous limits (latency, jitter, falling) — but teleporting is rejected.
-    const maxH = PLAYER.sprintSpeed * 1.6 * dt + 1.0;
-    const maxUp = PLAYER.jumpVelocity * dt + 1.6;
+    // Parkour (dash/slide/wall-run) is fast; dash and blink get an extra one-off allowance.
+    const burst = t < p.burstUntil ? p.burstDist : 0;
+    const maxH = 11 * 1.4 * dt + 1.2 + burst;
+    const maxUp = PLAYER.jumpVelocity * 1.6 * dt + 2.2 + burst;
     if (horiz > maxH || dy > maxUp || msg.pos.y < -10 || msg.pos.y > 200) {
       p.conn.send({ t: 'correct', pos: p.pos });
       return;
@@ -334,6 +350,64 @@ export class Room {
     notify('accepted');
   }
 
+  private handleLoadout(p: ServerPlayer, m: Extract<ClientMessage, { t: 'loadout' }>) {
+    const suit = String(m.suit) as SuitId;
+    if (!SUITS[suit]) return;
+    const col = (n: unknown, d: number) => (Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 0xffffff ? (n as number) : d);
+    const def = SUITS[suit];
+    p.look = { primary: col(m.look?.primary, def.colors[0]), accent: col(m.look?.accent, def.colors[1]), helmet: [0, 1, 2].includes(m.look?.helmet) ? m.look.helmet : 0 };
+    if (p.combat.suit !== suit) {
+      const energy = Math.min(p.combat.energy, def.energy);
+      p.combat = newCombatState(suit);
+      p.combat.energy = energy;
+      p.combat.shield = 0; // no free shield refill by swapping suits
+    }
+    this.broadcast({ t: 'look', id: p.id, suit, look: p.look }, p.id);
+    this.sendExo(p);
+  }
+
+  private handleAbility(p: ServerPlayer, m: Extract<ClientMessage, { t: 'ability' }>) {
+    const slot = SUITS[p.combat.suit].abilities.indexOf(m.ability as never);
+    if (slot < 0) return;
+    const r = castAbility(p.combat, slot as 0 | 1 | 2, {});
+    if (!r.ok) { this.sendExo(p); return; }
+    const at = { x: p.pos.x, y: p.pos.y + 1, z: p.pos.z };
+    let radius = 1.5;
+    switch (r.ability) {
+      case 'dash': p.burstUntil = this.now() + 700; p.burstDist = r.power * 0.35 + 2; break;
+      case 'blink': p.burstUntil = this.now() + 700; p.burstDist = r.extent + 3; break;
+      case 'slam':
+      case 'pulse': {
+        radius = r.extent;
+        const mult = damageMultiplier(p.combat, false);
+        for (const k of this.creatures.damageRadius(at.x, at.y, at.z, r.extent, r.power * mult, r.ability === 'pulse' ? 10 : 12)) {
+          p.inventory.add(k.drop.item, k.drop.count);
+          p.conn.send({ t: 'chat', from: 'server', text: `You defeated a ${k.kind} (+${k.drop.count} ${itemDef(k.drop.item)?.name})` });
+        }
+        p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
+        break;
+      }
+      case 'restore': {
+        radius = r.extent;
+        for (const o of this.players.values()) {
+          if (o.dead || Math.hypot(o.pos.x - p.pos.x, o.pos.z - p.pos.z) > r.extent) continue;
+          o.vitals.health = Math.min(20, o.vitals.health + r.power);
+          o.combat.shield = SUITS[o.combat.suit].shield;
+          this.sendVitals(o);
+          this.sendExo(o);
+        }
+        break;
+      }
+    }
+    this.broadcast({ t: 'fx', from: p.id, ability: r.ability, pos: at, radius, color: p.look.accent }, p.id);
+    this.sendExo(p);
+    void ABILITIES;
+  }
+
+  private sendExo(p: ServerPlayer) {
+    p.conn.send({ t: 'exo', energy: Math.floor(p.combat.energy), shield: Math.round(p.combat.shield * 10) / 10, overshield: Math.round(p.combat.overshield * 10) / 10, veil: p.combat.veilT });
+  }
+
   private sendVitals(p: ServerPlayer) {
     p.conn.send({ t: 'vitals', health: Math.round(p.vitals.health * 10) / 10, hunger: Math.round(p.vitals.hunger * 10) / 10, dead: p.dead });
   }
@@ -353,7 +427,7 @@ export class Room {
     const d = Math.hypot(c.body.x - eye.x, c.body.y + 0.5 - eye.y, c.body.z - eye.z);
     if (d > MELEE_RANGE + 1.5) return; // latency slack
     p.lastAttackAt = t;
-    this.applyHit(p, c, meleeDamage(item));
+    this.applyHit(p, c, meleeDamage(item) * damageMultiplier(p.combat, true));
   }
 
   private handleShoot(p: ServerPlayer, m: Extract<ClientMessage, { t: 'shoot' }>) {
@@ -430,24 +504,29 @@ export class Room {
 
     for (const p of this.players.values()) {
       if (p.dead) continue;
+      tickCombat(p.combat, dt);
+      p.exoT += dt;
+      if (p.exoT >= 1) { p.exoT = 0; this.sendExo(p); }
       const before = Math.ceil(p.vitals.health), hb = Math.ceil(p.vitals.hunger);
       tickVitals(p.vitals, dt, { sprinting: false, moving: p.movedRecently }, p.vitalsAcc);
       if (p.vitals.health <= 0) { p.dead = true; this.broadcast({ t: 'chat', from: 'server', text: `${p.name} was knocked out` }); }
       if (Math.ceil(p.vitals.health) !== before || Math.ceil(p.vitals.hunger) !== hb || p.dead) this.sendVitals(p);
     }
 
-    const sim = [...this.players.values()].map((p) => ({ id: p.id, x: p.pos.x, y: p.pos.y, z: p.pos.z, alive: !p.dead }));
+    const sim = [...this.players.values()].map((p) => ({ id: p.id, x: p.pos.x, y: p.pos.y, z: p.pos.z, alive: !p.dead, hidden: p.combat.veilT > 0 }));
     for (const a of this.creatures.update(dt, sim, isNight, false)) {
       const p = this.players.get(a.playerId);
       if (!p || p.dead) continue;
-      p.vitals.health = Math.max(0, p.vitals.health - a.damage);
+      p.vitals.health = Math.max(0, p.vitals.health - absorbDamage(p.combat, a.damage));
+      this.sendExo(p);
       if (p.vitals.health <= 0) { p.dead = true; this.broadcast({ t: 'chat', from: 'server', text: `${p.name} was knocked out` }); }
       this.sendVitals(p);
     }
     this.creatureT += dt;
     if (this.creatureT >= 0.1) {
       this.creatureT = 0;
-      this.broadcast({ t: 'creatures', list: this.creatures.list.map(creatureToNet) });
+      const r2 = (n: number) => Math.round(n * 100) / 100;
+      this.broadcast({ t: 'creatures', list: this.creatures.list.map(creatureToNet), proj: this.creatures.projectiles.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z)]) });
     }
     this.envT += dt;
     if (this.envT >= 5) {
@@ -517,7 +596,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   try {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return null;
-    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'attack', 'shoot', 'respawn', 'trade_offer', 'trade_respond'].includes(m.t)) return null;
+    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'attack', 'shoot', 'respawn', 'trade_offer', 'trade_respond', 'loadout', 'ability'].includes(m.t)) return null;
     return m as ClientMessage;
   } catch {
     return null;
