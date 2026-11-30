@@ -63,7 +63,13 @@ the server writes changed chunks and player records every 5 s, on leave and on s
 ~5 s (tested with `kill -9`). Without `DATABASE_URL` the server falls back to a local JSON file (dev only).
 Check `https://<app>.onrender.com/health` → `"storage":"postgres"`.
 
-### 4. Frontend → Cloudflare Pages (free)
+### 4a. Frontend → Vercel (free Hobby plan — personal, non-commercial use)
+`vercel.json` holds the install/build commands, output folder (`apps/web/dist`) and headers, so nothing needs typing:
+Vercel → **Add New → Project → Import** `galactic-universe` → **Deploy**. Optional env var for multiplayer:
+`VITE_SERVER_URL=wss://<your-render-app>.onrender.com/ws` (then redeploy). Address: `https://<project>.vercel.app`.
+Use either Vercel **or** Cloudflare Pages — not both.
+
+### 4b. Frontend → Cloudflare Pages (free)
 500 builds/month, unlimited static bandwidth. Workers & Pages → Create → Pages → connect the repo:
 - Build command: `pnpm install --frozen-lockfile && pnpm --filter @galactic/web build`
 - Output directory: `apps/web/dist`
