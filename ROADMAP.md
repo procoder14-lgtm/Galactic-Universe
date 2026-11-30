@@ -35,14 +35,27 @@ flanking, retreat, cliff/water avoidance) · ✅ NPC quest giver & trader (Quart
 ✅ **PostgreSQL/Neon persistence** with write-through (crash-tested) · ⬜ Multiple server instances / scaling ·
 ⬜ Password reset (needs e-mail — deliberately not added: would need a paid/limited service)
 
+## Phase 9 — Exosuit combat (new direction: fast futuristic action, original designs)
+✅ **4 exosuits** (Striker/Assault, Nightveil/Stealth, Bulwark/Tank, Aegis/Support) with stats, passives, 3 abilities each ·
+✅ **7 abilities** (Phase Dash, Veil, Barrier, Seismic Slam, Blink, Pulse Wave, Restore Field) with energy, cooldowns, 3 ranks ·
+✅ Shields + armour damage pipeline · ✅ **Parkour**: double/triple jump, wall run + kick-off, slide + slide-jump, climb/mantle, air dash ·
+✅ New enemies: gun **drones** (projectiles, strafing), **brutes** (telegraphed charge, stun window), Warden phase 2 ·
+✅ Arc Rifle, weapon upgrades Mk1–Mk6, first-person weapon models · ✅ **Operations**: assault, rescue, survival, defence,
+survey (exploration), boss — optional, abandonable · ✅ **Progression**: Explorer Rank, ability points, suit unlocks, rare drops ·
+✅ **Suit Bay** customisation (colours, 3 helmets, per-class silhouettes) · ✅ Alien flora (glowcaps, ember spires, ice spikes) ·
+✅ Multiplayer: server-validated abilities/shields/veil, suit looks & effects synced ·
+🟡 Multiplayer ability ranks are fixed at rank 1 (no server-side progression yet) · ⬜ Operations in multiplayer (squad ops) ·
+⬜ Laboratories as explorable interiors · ⬜ Massive enemy structures (dreadnought-scale) · ⬜ Cinematic boss intros ·
+⬜ Gamepad support
+
 ## Phase 8 — Complete experience
 🟡 Security (validation, rate limits, hashed credentials, headers, CORS) · 🟡 Accessibility (ARIA, focus styles, UI scale,
 reduced motion) · 🟡 Mobile (touch, portrait/landscape, presets — **real iPad untested**) · 🟡 PWA (install/offline/update
 tested in emulation only) · 🟡 Error handling · ✅ CI workflow · ⬜ Real Safari/Firefox testing · ⬜ Release
 
 ## Next up (in order)
-1. **Real iPad 10th gen Safari pass** (docs/IPAD-TESTING.md) and fix what it finds.
+1. **Real iPad 10th gen Safari pass** (docs/IPAD-TESTING.md) — now also: ability buttons, slide, wall-run feel on touch.
 2. Deploy (needs your free accounts): GitHub → Neon → Render → Cloudflare Pages.
-3. Missions/NPCs and starships in multiplayer.
+3. Squad operations, missions/NPCs and starships in multiplayer; server-side progression for accounts.
 4. Tool durability, furnace UI, armour; exploration scanner + waypoints.
 5. Music and water animation; optional textures on High/Ultra.

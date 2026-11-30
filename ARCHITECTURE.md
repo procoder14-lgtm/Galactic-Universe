@@ -72,10 +72,37 @@ The starship is an item → a parked vehicle (`save.ship`). Flight uses the shar
 `travelSave()` moves the current planet's edits/crops/outpost/landing into `save.otherPlanets` and restores the
 destination's, then the app restarts the engine with the new save (same world id). Single-player only for now.
 
+## Exosuit combat (v0.3)
+- `suits.ts` — suit and ability tables (all tuning numbers in one place), `CombatState` (energy, shield, overshield,
+  cooldowns, veil/dash timers), `tickCombat`, `absorbDamage` (dash invulnerability → overshield → shield (regen after
+  3 s) → armour-reduced health), `castAbility` (validates energy/cooldown, applies self-effects), `damageMultiplier`.
+  The *world* effects of abilities (area damage, blink destination, dash impulse) are applied by the caller — the
+  client in single-player, the server (`room.ts → handleAbility`) in multiplayer — so both use identical rules.
+- `parkour.ts` — pure helpers: `sideWall` (wall-run), `wallAhead` / `mantleTarget` (climb & ledge mantle),
+  `blinkTarget` (ray-march then find a spot where a 2-block body fits). The client movement controller
+  (`Game.parkourStep`) combines them with jump buffering/coyote time; slide shrinks the collider to 0.9 blocks.
+- `progression.ts` — XP curve (`100·rank^1.5`), ability points, ability ranks (cost = current rank), suit unlocks,
+  weapon upgrades (+15% damage per level, credits + Plasteel (+ Rift Shards)), suit looks, rare-drop table.
+- Enemies (`creatures.ts`): drones (hover at ground+5, hold 7–13 blocks, strafe, fire projectiles — projectiles are
+  simulated in the same sim and hit-tested against player boxes), brutes (chase → 0.8 s telegraph → straight 11 b/s
+  charge → stunned on wall impact, double damage while stunned), warden phase 2 (shockwave + drone reinforcements).
+  `damageRadius` serves area abilities; `objective` lets defence-op enemies target a reactor; `hidden` players (Veil)
+  are invisible to line-of-sight checks. Natural spawning can be paused during wave operations.
+- Operations (`operations.ts` + `structures.ts`): a pure state machine per operation type (travel → active →
+  [extract] → success/failed) with wave composition, rewards and HUD objective text; structures (fortress, lab, reactor,
+  beacon, arena) are stamped as ordinary edits when their chunks are loaded. The client controller
+  (`Game.tickOps`) builds sites, spawns garrisons/waves (capped at 14 live enemies), runs the rescue escort, and
+  projects a screen-space waypoint marker. Abandoning returns leftover enemies to normal behaviour.
+- Rendering: `vfx.ts` (additive rings/bursts/streaks/bubbles, pooled projectile bolts — no post-processing, so
+  no extra cost on iPad), `viewmodel.ts` (box-built first-person weapons), suit-styled `Avatar` (class silhouettes,
+  3 helmets, glowing accents, ghost mode for Veil). Save format **v4** stores progression.
+- Flora: `TerrainGenerator.placeFlora` (deterministic, cross-chunk like trees, sparse to keep meshes small).
+  New emissive blocks feed the light propagation (conduits 12, reactor 15, beacon 14, glowcap 9, ember crystal 10).
+
 ## Networking
-JSON over WebSocket (`protocol.ts`, `PROTOCOL_VERSION` 2). Server: 10 Hz player + creature snapshots; client sends
+JSON over WebSocket (`protocol.ts`, `PROTOCOL_VERSION` 3; adds `loadout`, `ability`, `fx`, `look`, `exo`, projectile snapshots). Server: 10 Hz player + creature snapshots; client sends
 movement at 10 Hz. Validation: reach, block existence, inventory ownership, placement rules, movement speed,
-weapon ownership/cooldown/ammo, trade contents. Limits: 12 edits/s token bucket, 40 msgs/s, 4 KB messages,
+weapon ownership/cooldown/ammo, trade contents, ability ownership/energy/cooldown. Movement limits allow parkour speeds and a one-off burst after a validated dash/blink; anything faster is still corrected. Limits: 12 edits/s token bucket, 40 msgs/s, 4 KB messages,
 8 players/room, max rooms, sanitised names/chat, optional origin allow-list, 25 s ping/pong keep-alive.
 Server-authoritative survival in multiplayer: health/hunger, death/respawn, day/night, farming/crop growth.
 

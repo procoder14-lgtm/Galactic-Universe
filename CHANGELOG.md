@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0 — 2026-11-30 — Exosuit combat (new design direction)
+Original systems inspired by fast futuristic action games — no copied names, characters, assets or story.
+Tested in desktop Chromium + emulated iPad and against PostgreSQL 16; **not yet on a real iPad**.
+- **Exosuits:** Striker, Nightveil, Bulwark, Aegis — stats, passives, colours, 3 helmet styles, class silhouettes; Suit Bay.
+- **Abilities:** Phase Dash, Veil, Barrier, Seismic Slam, Blink, Pulse Wave, Restore Field — energy, cooldowns, ranks 1–3.
+- **Shields & armour**, energy HUD, ability bar (tappable on touch), XP/Explorer Rank, ability points.
+- **Parkour:** double/triple jump, wall run with kick-off, slide (C / ⤵) and slide-jump, climb & mantle, air dash.
+- **Enemies:** gun drones with projectiles, charging brutes with a telegraph & stun window, Warden phase 2; mixed night spawns.
+- **Weapons:** Arc Rifle, weapon upgrades (Mk1–Mk6), first-person weapon models, impact effects.
+- **Operations:** assault, rescue (escort), survival, reactor defence, survey, Warden hunt — optional & abandonable,
+  with fortress/lab/reactor/arena sites, waypoint marker and scaled rewards. Rare materials: Plasteel, Neuro Cores, Rift Shards.
+- **Worlds:** glowcap mushroom forests (Umbra), ember-crystal rock spires (Rubra), ice spikes (Glacius); new glowing blocks.
+- **Multiplayer:** server-validated abilities, shields, Veil vs creatures, ally healing, suit looks and ability effects synced.
+- Save format v4 (progression) with migration from v1–v3. Protocol v3.
+- Tests: 87 unit/integration (incl. PostgreSQL) · 9 browser tests · scripted multiplayer exosuit check · iPad-profile perf.
+
 ## 0.2.0 — 2026-11-30 — iPad readiness, persistence, lighting, LOD, combat, missions, space
 Built and tested in a cloud Linux container: desktop Chromium + emulated iPad (Playwright), unit/integration tests,
 and a real PostgreSQL 16. **Not yet tested on a real iPad or in Safari.**

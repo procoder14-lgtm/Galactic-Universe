@@ -39,6 +39,14 @@ CHANGELOG.md). Tick each item ✅ / ❌ and add notes.
 - [ ] Starship: deploy, board, fly to orbit, jump to Helios Station, land, walk, return home.
 - [ ] Sound plays after the first tap (and stops when the app is backgrounded).
 
+## Exosuit combat (v0.3)
+- [ ] Ability buttons (above the hotbar) respond to taps; cooldown sweep visible; energy/shield bars readable.
+- [ ] Slide button (⤵) while running; double jump by tapping jump in the air; wall run by running along a wall and jumping.
+- [ ] Climb a 2-block ledge by holding jump against it.
+- [ ] Suit Bay (⬢): colours/helmet change the third-person model; equipping a suit changes stats.
+- [ ] Start an Operation from Vex (or pause → Operations): the red waypoint marker points the way; complete a Survey.
+- [ ] Night fight with drones + a brute: FPS stays ≥ 25 on Low; effects are not blinding.
+
 ## Multiplayer (needs the deployed server)
 - [ ] Create an account, join a room; a second device sees you, block edits sync both ways.
 - [ ] Leave the server idle 20+ minutes (Render free sleeps), rejoin: first connect may take up to a minute; your inventory/builds are still there (requires DATABASE_URL set to Neon).

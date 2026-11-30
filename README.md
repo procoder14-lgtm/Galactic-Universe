@@ -1,10 +1,10 @@
 # GALACTIC UNIVERSE
 
 A browser-based voxel sandbox across a connected galaxy: mine, build, craft, survive, take missions, fight,
-trade, fly a starship between planets and a space station — on desktop, iPad and phones, installable as an
+trade, wear powered exosuits, run optional operations, fly a starship between planets and a space station — on desktop, iPad and phones, installable as an
 app (PWA), playable offline in single-player, with an authoritative multiplayer server for shared worlds.
 
-> **Status: v0.2.0 — playable alpha.** Everything listed below was tested in desktop Chromium and an emulated
+> **Status: v0.3.0 — playable alpha.** Everything listed below was tested in desktop Chromium and an emulated
 > iPad (and the server against a real PostgreSQL 16). **Nothing has been tested on a real iPad or in Safari yet**
 > — see [docs/IPAD-TESTING.md](docs/IPAD-TESTING.md). Honest per-feature status: [ROADMAP.md](ROADMAP.md).
 
@@ -16,6 +16,9 @@ app (PWA), playable offline in single-player, with an authoritative multiplayer 
 - **Combat & AI:** melee + Energy Blade, Plasma Blaster (energy cells), grazers, scuttlers, night-hunting stalkers
   with line-of-sight, pack alerts and retreat, and the Crystal Warden boss.
 - **Missions & NPCs:** Quartermaster Vex at a starter outpost: 6 chained missions, credits, buy/sell trading.
+- **Exosuit combat:** 4 original suit classes (Assault, Stealth, Tank, Support) with shields, energy and 7 abilities;
+  parkour (double jump, wall run, slide, climb, air dash); drones, charging brutes; Arc Rifle and weapon upgrades;
+  optional **Operations** (assault, rescue, survival, defence, survey, boss); XP ranks, unlocks and suit customisation.
 - **Space:** craftable starship, arcade flight, orbit star map, jumps between planets (each keeps its own edits).
 - **Saves:** IndexedDB, versioned (v3) with migrations + automatic pre-migration backups, export/import files.
 - **Multiplayer (2–8 per room):** server-authoritative edits, crafting, combat, creatures, survival stats, farming,

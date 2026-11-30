@@ -18,6 +18,11 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
             <dt>V</dt><dd>First / third-person camera</dd>
             <dt>T</dt><dd>Chat (multiplayer)</dd>
             <dt>Y</dt><dd>Trade with players (multiplayer)</dd>
+            <dt>Z / X / R</dt><dd>Exosuit abilities 1–3</dd>
+            <dt>C</dt><dd>Slide (while sprinting)</dd>
+            <dt>G</dt><dd>Suit Bay (suits, colours, ability ranks, weapon upgrades)</dd>
+            <dt>Space in air</dt><dd>Double jump · hold against a wall to climb/mantle</dd>
+            <dt>Sprint + jump along a wall</dt><dd>Wall run (jump again to kick off)</dd>
             <dt>Esc</dt><dd>Pause</dd>
           </dl>
         </section>
@@ -31,6 +36,9 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
             <dt>⤒ Jump</dt><dd>Jump · double-tap to fly in creative</dd>
             <dt>👁</dt><dd>Switch camera</dd>
             <dt>🎒</dt><dd>Inventory &amp; crafting</dd>
+            <dt>⬢</dt><dd>Suit Bay</dd>
+            <dt>Ability buttons</dt><dd>Tap the three icons above the hotbar</dd>
+            <dt>⤵</dt><dd>Slide · jump in the air to double-jump</dd>
           </dl>
           <h3>Survival tips</h3>
           <ul>
@@ -39,7 +47,9 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
             <li>Till grass with a hoe, plant seeds, harvest wheat, bake bread.</li>
             <li>Scuttlers hunt at night on hostile worlds. Build shelter and Star Lamps.</li>
             <li>Health regenerates while you are well fed.</li>
-            <li>Talk to Quartermaster Vex at the outpost for missions and trade.</li>
+            <li>Talk to Quartermaster Vex at the outpost for missions, trade and Operations.</li>
+            <li>Shields absorb damage and recharge after 3 s out of combat. Abilities use energy.</li>
+            <li>Brutes telegraph their charge (core flashes): dash aside, then hit them while stunned for double damage.</li>
             <li>Energy Cells power the Plasma Blaster and starship jumps.</li>
             <li>Starship: place it, look at it and use/Place to board. Steer by looking, climb above the clouds to reach orbit, Place to get out after landing.</li>
           </ul>

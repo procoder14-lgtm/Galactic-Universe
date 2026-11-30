@@ -137,3 +137,56 @@ test('starship: deploy, board, reach orbit, jump to Helios Station and back home
   expect(back).toEqual({ block: 18, cells: 0 });
   expect(errors).toEqual([]);
 });
+
+test('exosuit: double jump, dash, slam kills, Suit Bay unlock/equip, survey operation, saved progression', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-chrome', 'desktop only (long test)');
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/?debug=1');
+  await page.getByText('New World').click();
+  await page.locator('input[maxlength="32"]').fill('e2e-exo');
+  await page.getByText('Create & Play').click();
+  await expect(page.locator('.hotbar')).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.ability')).toHaveCount(3);
+  type G = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const r = await page.evaluate(async () => {
+    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+    const g = (window as unknown as { __game: G }).__game, w = g.world;
+    const bx = Math.floor(g.body.x), bz = Math.floor(g.body.z), Y = 72;
+    for (let x = bx - 8; x <= bx + 8; x++) for (let z = bz - 8; z <= bz + 8; z++) { w.setBlock(x, Y - 1, z, 3); for (let y = Y; y < Y + 5; y++) w.setBlock(x, y, z, 0); }
+    g.body.x = bx + 0.5; g.body.y = Y; g.body.z = bz + 0.5; g.body.vx = g.body.vy = g.body.vz = 0; g.yaw = 0;
+    await sleep(400);
+    g.input.pressed.add('jump'); let top = 0, did = false;
+    for (let i = 0; i < 40; i++) { await sleep(25); top = Math.max(top, g.body.y - Y); if (!did && g.body.vy < 1) { g.input.pressed.add('jump'); did = true; } }
+    await sleep(700);
+    const z0 = g.body.z; g.useAbility(0); await sleep(400);
+    const dash = z0 - g.body.z;
+    g.combat.energy = 999; g.combat.cooldowns = {};
+    const s = g.creatureSim.spawnAt('scuttler', g.body.x + 2, Y, g.body.z); s.health = 4;
+    g.useAbility(1); await sleep(300);
+    const slamKill = !g.creatureSim.get(s.id);
+    g.missions.credits = 300; g.inventory.add('plasteel', 8);
+    g.buySuit('bulwark'); g.equipSuit('bulwark');
+    g.startOperation('exploration', 1);
+    for (let i = 0; i < 40 && g.op.beacons.some((b: G) => !b.y); i++) {
+      const b = g.op.beacons.find((x: G) => !x.y);
+      g.flying = true; g.body.x = b.x + 0.5; g.body.z = b.z + 4; g.body.y = 90; await sleep(250);
+    }
+    for (const b of g.op.beacons) { g.body.x = b.x + 0.5; g.body.z = b.z + 0.5; g.body.y = b.y + 3; await sleep(250); }
+    await sleep(300);
+    return { top, dash, slamKill, suit: g.progression.activeSuit, op: g.op?.status, xp: g.progression.xp + g.progression.rank * 1000 };
+  });
+  expect(r.top).toBeGreaterThan(2);
+  expect(r.dash).toBeGreaterThan(3);
+  expect(r.slamKill).toBe(true);
+  expect(r.suit).toBe('bulwark');
+  expect(r.op).toBe('success');
+  await page.evaluate(() => (window as unknown as { __game: G }).__game.uiAction('pause'));
+  await page.getByText('Save & quit to menu').click();
+  await page.getByText(/Continue/).click();
+  await expect(page.locator('.hotbar')).toBeVisible({ timeout: 60_000 });
+  const after = await page.evaluate(() => { const p = (window as unknown as { __game: G }).__game.progression; return { suit: p.activeSuit, suits: p.suits.length }; });
+  expect(after).toEqual({ suit: 'bulwark', suits: 2 });
+  expect(errors).toEqual([]);
+});
