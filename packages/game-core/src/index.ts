@@ -12,3 +12,5 @@ export * from './save.js';
 export * from './rules.js';
 export * from './light.js';
 export * from './lod.js';
+export * from './creatures.js';
+export * from './combat.js';

@@ -2,7 +2,7 @@
  * Procedural sound effects with the Web Audio API — no audio files to download, so the
  * initial load stays tiny. All sounds are original synthesis.
  */
-export type Sfx = 'dig' | 'break' | 'place' | 'step' | 'hurt' | 'eat' | 'click' | 'craft' | 'hit' | 'splash';
+export type Sfx = 'dig' | 'break' | 'place' | 'step' | 'hurt' | 'eat' | 'click' | 'craft' | 'hit' | 'splash' | 'shoot' | 'quest' | 'engine';
 
 export class AudioFx {
   private ctx: AudioContext | null = null;
@@ -76,6 +76,9 @@ export class AudioFx {
       case 'craft': this.tone(0.12, 660, 880, 0.15, 'triangle'); return void setTimeout(() => this.tone(0.15, 880, 1320, 0.12, 'triangle'), 90);
       case 'hit': return this.noise(0.1, 300, 1, 0.4, 'lowpass');
       case 'splash': return this.noise(0.3, 700, 0.5, 0.25);
+      case 'shoot': this.tone(0.14, 1400, 220, 0.18, 'sawtooth'); return this.noise(0.06, 2500, 1, 0.12);
+      case 'quest': this.tone(0.15, 523, 523, 0.15, 'triangle'); setTimeout(() => this.tone(0.15, 659, 659, 0.15, 'triangle'), 130); return void setTimeout(() => this.tone(0.3, 784, 784, 0.15, 'triangle'), 260);
+      case 'engine': return this.noise(0.25, 120, 0.7, 0.18, 'lowpass');
     }
   }
 }

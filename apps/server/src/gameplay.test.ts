@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { Block, PROTOCOL_VERSION, type ServerMessage } from '@galactic/shared';
+import { CROP_GROW_MS } from '@galactic/game-core';
+import { Room } from './room.js';
+
+const conn = () => { const sent: ServerMessage[] = []; return { sent, send: (m: ServerMessage) => sent.push(m), close: () => {} }; };
+
+function setup() {
+  let t = 0;
+  const room = new Room('g', 4242, 'verdania', undefined, () => t);
+  const c = conn();
+  const p = room.join(c, 'Farmer', PROTOCOL_VERSION)!;
+  return { room, c, p, advance: (ms: number) => { t += ms; } };
+}
+
+describe('multiplayer farming (server-authoritative)', () => {
+  it('till with a hoe, plant seeds, crops grow and are broadcast', () => {
+    const { room, c, p, advance } = setup();
+    const x = Math.floor(p.pos.x) + 2, z = Math.floor(p.pos.z);
+    const y = room.world.surfaceY(x, z) - 1;
+    room.world.setBlock(x, y, z, Block.Grass);
+    room.world.setBlock(x, y + 1, z, Block.Air);
+    p.inventory.add('hoe', 1); p.inventory.add('seeds', 2);
+    advance(1000);
+    room.handle(p.id, { t: 'place', x, y: y + 1, z, item: 'hoe', seq: 1, target: { x, y, z } });
+    expect(room.world.getBlock(x, y, z)).toBe(Block.Farmland);
+    advance(1000);
+    room.handle(p.id, { t: 'place', x, y: y + 1, z, item: 'seeds', seq: 2 });
+    expect(room.world.getBlock(x, y + 1, z)).toBe(Block.WheatSprout);
+    expect(p.inventory.count('seeds')).toBe(1);
+    for (let i = 0; i < (CROP_GROW_MS / 100) + 60; i++) room.tick(0.1);
+    expect(room.world.getBlock(x, y + 1, z)).toBe(Block.Wheat);
+    expect(c.sent.some((m) => m.t === 'block' && m.block === Block.Wheat)).toBe(true);
+    // Crops survive a restart through the persisted room state.
+    room.handle(p.id, { t: 'place', x: x + 1, y: y + 1, z, item: 'seeds', seq: 3 });
+    const state = JSON.parse(JSON.stringify(room.persistentState()));
+    const room2 = new Room('g', 4242, 'verdania', { seed: 4242, planet: 'verdania', edits: room.world.exportEdits(), state });
+    expect(Object.keys(room2.crops).length).toBe(Object.keys(room.crops).length);
+  });
+});
+
+describe('creatures and combat (server-authoritative)', () => {
+  it('creatures are broadcast to clients', () => {
+    const { room, c, p } = setup();
+    room.creatures.spawnAt('grazer', p.pos.x + 3, p.pos.y, p.pos.z);
+    room.tick(0.1);
+    const m = c.sent.filter((x) => x.t === 'creatures').pop();
+    expect(m && m.t === 'creatures' && m.list.length).toBeGreaterThan(0);
+  });
+
+  it('melee only hits in reach, respects cooldown, and drops loot on kill', () => {
+    const { room, p, advance } = setup();
+    const far = room.creatures.spawnAt('grazer', p.pos.x + 20, p.pos.y, p.pos.z);
+    advance(1000);
+    room.handle(p.id, { t: 'attack', creature: far.id, item: null, seq: 1 });
+    expect(far.health).toBe(8);
+    const near = room.creatures.spawnAt('grazer', p.pos.x + 1.5, p.pos.y, p.pos.z);
+    p.inventory.add('energy_blade', 1);
+    room.handle(p.id, { t: 'attack', creature: near.id, item: 'energy_blade', seq: 2 });
+    expect(near.health).toBe(1);
+    room.handle(p.id, { t: 'attack', creature: near.id, item: 'energy_blade', seq: 3 }); // too soon
+    expect(near.health).toBe(1);
+    advance(500);
+    near.body.x = p.pos.x + 1.5; near.body.z = p.pos.z; near.body.y = p.pos.y;
+    room.handle(p.id, { t: 'attack', creature: near.id, item: 'energy_blade', seq: 4 });
+    expect(room.creatures.get(near.id)).toBeUndefined();
+    expect(p.inventory.count('ration')).toBe(1);
+  });
+
+  it('cannot attack with a weapon the player does not own', () => {
+    const { room, p, advance } = setup();
+    const c = room.creatures.spawnAt('grazer', p.pos.x + 1.5, p.pos.y, p.pos.z);
+    advance(1000);
+    room.handle(p.id, { t: 'attack', creature: c.id, item: 'energy_blade', seq: 1 });
+    expect(c.health).toBe(8);
+  });
+
+  it('blaster shots consume energy cells and hit creatures in line of fire', () => {
+    const { room, c, p, advance } = setup();
+    p.inventory.add('blaster', 1); p.inventory.add('energy_cell', 2);
+    const cr = room.creatures.spawnAt('scuttler', p.pos.x, p.pos.y + 1, p.pos.z - 6);
+    advance(1000);
+    room.handle(p.id, { t: 'shoot', dir: { x: 0, y: -0.1, z: -1 }, item: 'blaster', seq: 1 });
+    expect(p.inventory.count('energy_cell')).toBe(1);
+    expect(cr.health).toBe(4);
+    expect(c.sent.some((m) => m.t === 'shot')).toBe(true);
+    advance(1000);
+    room.handle(p.id, { t: 'shoot', dir: { x: 0, y: 0, z: 1 }, item: 'blaster', seq: 2 });
+    advance(1000);
+    room.handle(p.id, { t: 'shoot', dir: { x: 0, y: 0, z: 1 }, item: 'blaster', seq: 3 });
+    expect(c.sent.some((m) => m.t === 'reject' && m.reason === 'no energy cells')).toBe(true);
+  });
+
+  it('hostile creatures damage players; death blocks actions until respawn', () => {
+    const { room, c, p } = setup();
+    p.vitals.health = 2;
+    const s = room.creatures.spawnAt('stalker', p.pos.x + 0.9, p.pos.y, p.pos.z);
+    s.ai = 'attack'; s.target = p.id;
+    room.time = 0; // midnight
+    for (let i = 0; i < 30 && !p.dead; i++) { s.body.x = p.pos.x + 0.9; s.body.z = p.pos.z; s.body.y = p.pos.y; room.tick(0.1); }
+    expect(p.dead).toBe(true);
+    expect(c.sent.some((m) => m.t === 'vitals' && m.dead)).toBe(true);
+    const x = Math.floor(p.pos.x), z = Math.floor(p.pos.z), y = Math.floor(p.pos.y) - 1;
+    const before = room.world.getBlock(x, y, z);
+    room.handle(p.id, { t: 'break', x, y, z, seq: 9 });
+    expect(room.world.getBlock(x, y, z)).toBe(before);
+    room.handle(p.id, { t: 'respawn' });
+    expect(p.dead).toBe(false);
+    expect(p.vitals.health).toBe(20);
+  });
+});

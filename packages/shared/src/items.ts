@@ -1,6 +1,6 @@
 import { Block } from './blocks.js';
 
-export type ItemKind = 'block' | 'material' | 'tool' | 'food' | 'seed';
+export type ItemKind = 'block' | 'material' | 'tool' | 'food' | 'seed' | 'weapon';
 
 export interface ItemDef {
   id: string;
@@ -15,6 +15,12 @@ export interface ItemDef {
   /** Tool multiplier on mining speed. */
   mineSpeed?: number;
   tier?: number;
+  /** Weapons: damage per hit/shot, range in blocks, and ammo item consumed per shot (ranged only). */
+  damage?: number;
+  range?: number;
+  ammo?: string;
+  /** Seconds between uses. */
+  cooldown?: number;
 }
 
 const blockItem = (id: string, name: string, places: Block, color: number): ItemDef => ({
@@ -51,6 +57,9 @@ export const ITEMS: Record<string, ItemDef> = {
   stone_pick: { id: 'stone_pick', name: 'Stone Pickaxe', kind: 'tool', stack: 1, color: 0x8a8d91, mineSpeed: 2.5, tier: 1 },
   iron_pick: { id: 'iron_pick', name: 'Iron Pickaxe', kind: 'tool', stack: 1, color: 0xd8d8d8, mineSpeed: 4.5, tier: 2 },
   crystal_drill: { id: 'crystal_drill', name: 'Crystal Drill', kind: 'tool', stack: 1, color: 0x58e0ff, mineSpeed: 8, tier: 3 },
+  energy_cell: { id: 'energy_cell', name: 'Energy Cell', kind: 'material', stack: 64, color: 0x7cf0a0 },
+  energy_blade: { id: 'energy_blade', name: 'Energy Blade', kind: 'weapon', stack: 1, color: 0x9a7cff, damage: 7, range: 3.5, cooldown: 0.4 },
+  blaster: { id: 'blaster', name: 'Plasma Blaster', kind: 'weapon', stack: 1, color: 0xff7a4a, damage: 6, range: 24, ammo: 'energy_cell', cooldown: 0.35 },
   hoe: { id: 'hoe', name: 'Hoe', kind: 'tool', stack: 1, color: 0xb88e52, mineSpeed: 1 },
 };
 
@@ -83,6 +92,9 @@ export const RECIPES: Recipe[] = [
   { id: 'metal_plate', output: { item: 'metal_plate', count: 4 }, inputs: { iron_ingot: 1 }, station: true },
   { id: 'lamp', output: { item: 'lamp', count: 2 }, inputs: { star_crystal: 1, glass: 1 }, station: true },
   { id: 'crystal_drill', output: { item: 'crystal_drill', count: 1 }, inputs: { star_crystal: 3, iron_ingot: 2 }, station: true },
+  { id: 'energy_cell', output: { item: 'energy_cell', count: 4 }, inputs: { star_crystal: 1, coal: 1 }, station: true },
+  { id: 'energy_blade', output: { item: 'energy_blade', count: 1 }, inputs: { iron_ingot: 2, star_crystal: 1 }, station: true },
+  { id: 'blaster', output: { item: 'blaster', count: 1 }, inputs: { iron_ingot: 3, star_crystal: 2, energy_cell: 1 }, station: true },
   { id: 'bread', output: { item: 'bread', count: 1 }, inputs: { wheat: 3 } },
   { id: 'ration', output: { item: 'ration', count: 2 }, inputs: { bread: 1, star_crystal: 1 }, station: true },
 ];

@@ -74,7 +74,8 @@ export function makeNameTag(name: string): THREE.Sprite {
   g.fillStyle = 'rgba(5,6,15,0.6)';
   g.fillRect(0, 8, 256, 48);
   g.fillStyle = '#fff';
-  g.font = 'bold 32px system-ui, sans-serif';
+  let size = 32;
+  do { g.font = `bold ${size}px system-ui, sans-serif`; size -= 2; } while (g.measureText(name).width > 240 && size > 12);
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillText(name, 128, 33);

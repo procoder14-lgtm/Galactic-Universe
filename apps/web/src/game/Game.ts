@@ -4,13 +4,13 @@ import {
   type InventorySnapshot, type PlayerState, type ServerMessage,
 } from '@galactic/shared';
 import {
-  Inventory, World, breakTime, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
+  CREATURE_KINDS, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
   tickVitals, tryBreak, tryPlace, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
 } from '@galactic/game-core';
 import { ChunkManager } from './chunks';
 import { Avatar, makeNameTag } from './avatar';
 import { AudioFx } from './audio';
-import { CreatureSystem } from './creatures';
+import { CreatureView } from './creatures';
 import { Particles, Sky, Weather, makeDetailTexture } from './effects';
 import { applyVoxelLighting } from './lighting';
 import { LodManager } from './lod';
@@ -98,7 +98,10 @@ export class Game {
   private sky: Sky;
   private weather: Weather | null = null;
   private particles: Particles;
-  private creatures: CreatureSystem | null = null;
+  /** Local simulation (single-player only); the server simulates in multiplayer. */
+  private creatureSim: CreatureSim | null = null;
+  private creatures = new CreatureView();
+  private tracers: { line: THREE.Line; life: number }[] = [];
   private avatar = new Avatar();
   private highlight: THREE.LineSegments;
   private crack: THREE.Mesh;
@@ -203,6 +206,7 @@ export class Game {
     this.applyFog();
 
     this.sky = new Sky(skyColor.clone(), q.clouds, q.stars);
+    if (opts.net) this.sky.time = opts.net.welcome.time ?? this.sky.time;
     this.scene.add(this.sky.stars, this.sky.clouds);
     if (q.weather && (planet.id === 'verdania' || planet.id === 'glacius')) {
       this.weather = new Weather(q.particles * 6, planet.id === 'glacius');
@@ -210,10 +214,8 @@ export class Game {
     }
     this.particles = new Particles(q.particles * 2);
     this.scene.add(this.particles.points);
-    if (!opts.net && q.creatures > 0) {
-      this.creatures = new CreatureSystem(this.world, planet.id, q.creatures);
-      this.scene.add(this.creatures.group);
-    }
+    if (!opts.net && q.creatures > 0) this.creatureSim = new CreatureSim(this.world, planet.id, q.creatures);
+    this.scene.add(this.creatures.group);
 
     const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004));
     this.highlight = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6 }));
@@ -296,7 +298,7 @@ export class Game {
     this.opts.net && (this.opts.net.client.onMessage = this.opts.net.client.onStatus = undefined);
     this.chunks.dispose();
     this.lod.dispose();
-    this.creatures?.dispose();
+    this.creatures.dispose();
     this.avatar.dispose();
     for (const r of this.remotes.values()) r.avatar.dispose();
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
@@ -372,7 +374,7 @@ export class Game {
     this.dynRes.target = s.fpsCap30 ? 30 : q.targetFps;
     this.dynRes.max = 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.maxPixelRatio) * this.dynRes.scale);
-    if (this.creatures) this.creatures.max = q.creatures;
+    if (this.creatureSim) this.creatureSim.max = q.creatures;
   }
 
   /** Fog hides the far edge: the detailed area without LOD, or the LOD ring when enabled. */
@@ -442,6 +444,12 @@ export class Game {
   }
 
   respawn() {
+    if (this.opts.net) {
+      this.opts.net.client.send({ t: 'respawn' });
+      this.hud.dead = false;
+      this.emit();
+      return;
+    }
     this.vitals = newVitals();
     this.body.x = this.spawn.x; this.body.y = this.spawn.y + 1; this.body.z = this.spawn.z;
     this.body.vx = this.body.vy = this.body.vz = 0;
@@ -521,6 +529,7 @@ export class Game {
           }
           this.inventory.load(m.inventory);
           this.syncInventory();
+          this.sky.time = m.time;
           this.toast('Reconnected', 'good');
           break;
         case 'player_join': if (m.player.id !== this.myId) this.addRemote(m.player); break;
@@ -554,6 +563,25 @@ export class Game {
           this.emit();
           break;
         case 'error': this.toast(m.message, 'warn'); break;
+        case 'creatures':
+          this.creatures.set(m.list.map(([id, k, x, y, z, yaw, hurt]) => ({ id, kind: CREATURE_KINDS[k] ?? 'grazer', x, y, z, yaw, hurt: hurt === 1 })));
+          break;
+        case 'vitals': {
+          const prev = this.vitals.health;
+          this.vitals.health = m.health;
+          this.vitals.hunger = m.hunger;
+          if (m.health < prev) this.audio.play('hurt');
+          if (m.dead && !this.hud.dead) this.die();
+          this.refreshHud();
+          break;
+        }
+        case 'env': this.sky.time = m.time; break;
+        case 'shot': {
+          const o = new THREE.Vector3(m.origin.x, m.origin.y, m.origin.z);
+          this.addTracer(o, new THREE.Vector3(m.dir.x, m.dir.y, m.dir.z), m.dist);
+          if (m.from !== this.myId) this.audio.play('shoot');
+          break;
+        }
       }
     };
   }
@@ -625,7 +653,8 @@ export class Game {
       this.updateVitals(dt);
     }
     if (!this.paused || this.opts.net) {
-      this.creatures?.update(dt, this.body, this.sky.isNight, (dmg) => this.hurt(dmg), this.mode === 'creative');
+      this.updateCreatures(dt);
+      this.updateTracers(dt);
       this.sky.update(dt, this.camera.position, this.scene.background as THREE.Color, this.scene.fog as THREE.Fog);
       this.weather?.update(dt, this.camera.position);
       this.particles.update(dt);
@@ -663,6 +692,36 @@ export class Game {
 
     this.hudT += dt;
     if (this.hudT > 0.12) { this.hudT = 0; this.refreshHud(); }
+  }
+
+  private updateCreatures(dt: number) {
+    if (this.creatureSim) {
+      const attacks = this.creatureSim.update(dt, [{ id: 'me', x: this.body.x, y: this.body.y, z: this.body.z, alive: !this.hud.dead && !this.paused }], this.sky.isNight, this.mode === 'creative');
+      for (const a of attacks) this.hurt(a.damage);
+      this.creatures.set(this.creatureSim.list.map((c) => ({ id: c.id, kind: c.kind, x: c.body.x, y: c.body.y, z: c.body.z, yaw: c.yaw, hurt: c.hurtT > 0 })));
+      this.creatures.update(dt, true);
+    } else this.creatures.update(dt, false);
+  }
+
+  private addTracer(origin: THREE.Vector3, dir: THREE.Vector3, dist: number) {
+    const g = new THREE.BufferGeometry().setFromPoints([origin.clone().addScaledVector(dir, 0.6), origin.clone().addScaledVector(dir, dist)]);
+    const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xff9a5a, transparent: true, opacity: 1 }));
+    this.scene.add(line);
+    this.tracers.push({ line, life: 0.18 });
+  }
+
+  private updateTracers(dt: number) {
+    for (let i = this.tracers.length - 1; i >= 0; i--) {
+      const t = this.tracers[i];
+      t.life -= dt;
+      (t.line.material as THREE.LineBasicMaterial).opacity = Math.max(0, t.life / 0.18);
+      if (t.life <= 0) {
+        this.scene.remove(t.line);
+        t.line.geometry.dispose();
+        (t.line.material as THREE.Material).dispose();
+        this.tracers.splice(i, 1);
+      }
+    }
   }
 
   /** Make sure the player is not embedded in blocks (stale save, spawn next to a tree, edits by others). */
@@ -777,7 +836,7 @@ export class Game {
   private coyote = 0;
 
   private updateVitals(dt: number) {
-    if (this.mode !== 'survival') return;
+    if (this.mode !== 'survival' || this.opts.net) return;
     const before = this.vitals.health;
     tickVitals(this.vitals, dt, this.vitalsInput, this.vitalsAcc);
     if (this.vitals.health < before) this.audio.play('hurt');
@@ -785,7 +844,7 @@ export class Game {
   }
 
   private hurt(dmg: number) {
-    if (this.mode === 'creative' || dmg <= 0) return;
+    if (this.mode === 'creative' || dmg <= 0 || this.opts.net) return;
     this.vitals.health = Math.max(0, this.vitals.health - dmg);
     this.audio.play('hurt');
     if (this.vitals.health <= 0) this.die();
@@ -819,26 +878,33 @@ export class Game {
       const eyeDist = Math.hypot(t.x + 0.5 - this.body.x, t.y + 0.5 - this.body.y - PLAYER.eyeHeight, t.z + 0.5 - this.body.z);
       if (eyeDist > PLAYER.reach + 0.5) this.target = null;
     }
-    const creatureHit = this.creatures?.raycast(origin, dir, 3.5 + extra) ?? null;
+    const creatureHit = this.creatures.raycast(origin, dir, MELEE_RANGE + extra);
     this.swingT -= dt;
     this.useCd -= dt;
     this.attackCd -= dt;
 
     const attackPressed = this.input.take('attack');
+    const heldItem = this.inventory.selectedStack?.item ?? null;
+    // Ranged weapon: attack fires instead of mining.
+    if (isRanged(heldItem)) {
+      this.highlight.visible = false;
+      this.crack.visible = false;
+      this.breakProgress = 0;
+      if ((attackPressed || this.input.mining) && this.attackCd <= 0) this.fire(heldItem!, origin, dir);
+      return;
+    }
     // Attack creatures first if they are closer than the targeted block.
     if (creatureHit && (!this.target || creatureHit.distance < this.target.distance)) {
       if ((attackPressed || this.input.mining) && this.attackCd <= 0) {
-        this.attackCd = 0.45;
+        this.attackCd = meleeCooldown(heldItem);
         this.swingT = 0.25;
-        const held = this.inventory.selectedStack;
-        const tool = held ? itemDef(held.item) : undefined;
-        const dmg = tool?.kind === 'tool' ? 2 + (tool.tier ?? 0) * 2 : 2;
-        const drop = this.creatures!.damage(creatureHit.creature, dmg, this.body.x, this.body.z);
         this.audio.play('hit');
-        if (drop) {
-          this.inventory.add(drop, 1);
-          this.toast(`+1 ${itemDef(drop)?.name}`, 'good');
-          this.syncInventory();
+        if (this.opts.net) {
+          this.opts.net.client.send({ t: 'attack', creature: creatureHit.id, item: heldItem, seq: this.opts.net.client.seq++ });
+        } else if (this.creatureSim) {
+          const c = this.creatureSim.get(creatureHit.id);
+          const drop = c && this.creatureSim.damage(c, meleeDamage(heldItem), this.body.x, this.body.z);
+          if (drop) this.gainLoot(drop.item, drop.count, c!.kind);
         }
       }
       this.highlight.visible = false;
@@ -887,6 +953,49 @@ export class Game {
     }
   }
 
+  /** Count of kills by creature kind (missions read this). */
+  readonly kills: Record<string, number> = {};
+  /** Hook for the mission system: called on gameplay events. */
+  onEvent?: (e: { type: 'kill' | 'craft' | 'mine' | 'place' | 'harvest' | 'eat'; id: string; count: number }) => void;
+
+  private gainLoot(item: string, count: number, kind: string) {
+    this.inventory.add(item, count);
+    this.kills[kind] = (this.kills[kind] ?? 0) + 1;
+    this.onEvent?.({ type: 'kill', id: kind, count: 1 });
+    this.toast(`Defeated ${kind} · +${count} ${itemDef(item)?.name}`, 'good');
+    this.syncInventory();
+  }
+
+  private fire(item: string, origin: THREE.Vector3, dir: THREE.Vector3) {
+    const def = itemDef(item)!;
+    this.attackCd = def.cooldown ?? 0.35;
+    this.swingT = 0.15;
+    if (this.mode === 'survival' && def.ammo && this.inventory.count(def.ammo) < 1) {
+      this.toast(`Out of ${itemDef(def.ammo)?.name}s — craft more at a Fabricator`, 'warn');
+      this.attackCd = 0.8;
+      return;
+    }
+    this.audio.play('shoot');
+    if (this.opts.net) {
+      this.opts.net.client.send({ t: 'shoot', dir: { x: dir.x, y: dir.y, z: dir.z }, item, seq: this.opts.net.client.seq++ });
+      return; // the server's 'shot' message draws the tracer for everyone
+    }
+    if (this.mode === 'survival' && def.ammo) { this.inventory.remove(def.ammo, 1); this.syncInventory(); }
+    const eye = new THREE.Vector3(this.body.x, this.body.y + PLAYER.eyeHeight, this.body.z);
+    const range = def.range ?? 24;
+    const wall = raycastVoxels(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, range, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== Block.Water);
+    const maxD = wall ? wall.distance : range;
+    const hit = this.creatureSim?.raycast(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, maxD) ?? null;
+    this.addTracer(eye, dir, hit ? hit.distance : maxD);
+    if (hit && this.creatureSim) {
+      const kind = hit.creature.kind;
+      const drop = this.creatureSim.damage(hit.creature, def.damage ?? 6, this.body.x, this.body.z);
+      this.audio.play('hit');
+      if (drop) this.gainLoot(drop.item, drop.count, kind);
+    } else if (wall) this.particles.burst(wall.x, wall.y, wall.z, 0xffb070, 5);
+    void origin;
+  }
+
   private doBreak(t: RayHit) {
     const before = t.block;
     const r = tryBreak(this.world, this.actor(), t.x, t.y, t.z);
@@ -918,7 +1027,6 @@ export class Game {
       return;
     }
     if (!t) return;
-    if (this.opts.net && def.id === 'hoe') { this.toast('Farming in multiplayer arrives in a later update', 'warn'); return; }
     const px = t.x + t.nx, py = t.y + t.ny, pz = t.z + t.nz;
     const r = tryPlace(this.world, this.actor(), stack.item, px, py, pz, { x: t.x, y: t.y, z: t.z });
     if (!r.ok) {
@@ -928,8 +1036,9 @@ export class Game {
     this.swingT = 0.2;
     this.audio.play('place');
     if (stack.item === 'seeds') this.crops[`${px},${py},${pz}`] = this.playTime;
-    if (this.opts.net && stack.item !== 'hoe') {
-      this.opts.net.client.send({ t: 'place', x: px, y: py, z: pz, item: stack.item, seq: this.opts.net.client.seq++ });
+    this.onEvent?.({ type: stack.item === 'hoe' ? 'place' : 'place', id: stack.item, count: 1 });
+    if (this.opts.net) {
+      this.opts.net.client.send({ t: 'place', x: px, y: py, z: pz, item: stack.item, seq: this.opts.net.client.seq++, target: { x: t.x, y: t.y, z: t.z } });
     }
     this.syncInventory();
   }

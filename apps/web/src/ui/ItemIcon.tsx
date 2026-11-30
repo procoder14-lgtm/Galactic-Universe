@@ -7,7 +7,7 @@ export function ItemIcon({ item, count }: { item: string; count?: number }) {
   const d = itemDef(item);
   if (!d) return null;
   const c = hex(d.color);
-  const glyph = d.kind === 'tool' ? (item === 'hoe' ? '⚒' : '⛏') : d.kind === 'food' ? '🍞' : d.kind === 'seed' ? '❀' : d.kind === 'material' ? '◆' : null;
+  const glyph = d.kind === 'weapon' ? (d.ammo ? '✶' : '⚔') : d.kind === 'tool' ? (item === 'hoe' ? '⚒' : '⛏') : d.kind === 'food' ? '🍞' : d.kind === 'seed' ? '❀' : d.kind === 'material' ? '◆' : null;
   return (
     <span className="item-icon" title={d.name}>
       {d.kind === 'block' ? (

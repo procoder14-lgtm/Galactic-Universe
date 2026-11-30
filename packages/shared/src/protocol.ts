@@ -15,7 +15,12 @@ export type ClientMessage =
   | { t: 'join'; name: string; room: string; protocol: number; token?: string }
   | { t: 'move'; pos: Vec3; yaw: number; pitch: number; seq: number }
   | { t: 'break'; x: number; y: number; z: number; seq: number }
-  | { t: 'place'; x: number; y: number; z: number; item: string; seq: number }
+  | { t: 'place'; x: number; y: number; z: number; item: string; seq: number; target?: Vec3 }
+  /** Melee hit on a creature with the given held item (server checks reach, cooldown, ownership). */
+  | { t: 'attack'; creature: number; item: string | null; seq: number }
+  /** Ranged shot along a direction from the player's eye. */
+  | { t: 'shoot'; dir: Vec3; item: string; seq: number }
+  | { t: 'respawn' }
   | { t: 'craft'; recipe: string; seq: number }
   | { t: 'eat'; slot: number; seq: number }
   | { t: 'chat'; text: string };
@@ -30,7 +35,13 @@ export type ServerMessage =
       /** World modifications as [x, y, z, block] tuples. */
       edits: [number, number, number, number][];
       inventory: InventorySnapshot;
+      /** Day/night cycle position 0..1. */
+      time: number;
     }
+  | { t: 'creatures'; list: [number, number, number, number, number, number, number][] }
+  | { t: 'vitals'; health: number; hunger: number; dead: boolean }
+  | { t: 'env'; time: number }
+  | { t: 'shot'; from: string; origin: Vec3; dir: Vec3; dist: number }
   | { t: 'player_join'; player: PlayerState }
   | { t: 'player_leave'; id: string }
   | { t: 'players'; players: PlayerState[] }
@@ -43,4 +54,4 @@ export type ServerMessage =
 
 export type InventorySnapshot = ({ item: string; count: number } | null)[];
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
