@@ -10,3 +10,4 @@ export * from './crafting.js';
 export * from './survival.js';
 export * from './save.js';
 export * from './rules.js';
+export * from './light.js';

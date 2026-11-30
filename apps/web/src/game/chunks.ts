@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CHUNK_SIZE } from '@galactic/shared';
-import { World, buildPadded, chunkKey, mod, worldToChunk, type ChunkMesh, type MeshBuffers } from '@galactic/game-core';
+import { World, buildRegion, chunkKey, mod, worldToChunk, type ChunkMesh, type MeshBuffers } from '@galactic/game-core';
 import type { WorkerRequest, WorkerResponse } from './terrain.worker';
 
 interface ChunkRender {
@@ -80,15 +80,12 @@ export class ChunkManager {
   private markDirtyAt(x: number, z: number) {
     const cx = worldToChunk(x), cz = worldToChunk(z);
     this.markDirty(cx, cz);
+    // Light from an edit can travel 14 blocks, so neighbours within reach are re-lit too.
     const lx = mod(x, CHUNK_SIZE), lz = mod(z, CHUNK_SIZE);
-    if (lx === 0) this.markDirty(cx - 1, cz);
-    if (lx === CHUNK_SIZE - 1) this.markDirty(cx + 1, cz);
-    if (lz === 0) this.markDirty(cx, cz - 1);
-    if (lz === CHUNK_SIZE - 1) this.markDirty(cx, cz + 1);
-    // Diagonal neighbours affect ambient occlusion at corners.
-    if ((lx === 0 || lx === CHUNK_SIZE - 1) && (lz === 0 || lz === CHUNK_SIZE - 1)) {
-      this.markDirty(cx + (lx === 0 ? -1 : 1), cz + (lz === 0 ? -1 : 1));
-    }
+    const R = 14;
+    const nx = lx < R ? -1 : 0, px = lx > CHUNK_SIZE - 1 - R ? 1 : 0;
+    const nz = lz < R ? -1 : 0, pz = lz > CHUNK_SIZE - 1 - R ? 1 : 0;
+    for (let dx = nx; dx <= px; dx++) for (let dz = nz; dz <= pz; dz++) if (dx || dz) this.markDirty(cx + dx, cz + dz);
   }
 
   private neighboursLoaded(cx: number, cz: number) {
@@ -137,7 +134,7 @@ export class ChunkManager {
     r.dirty = false;
     r.pending = true;
     const version = chunk.version;
-    const padded = buildPadded((x, z) => this.world.getChunk(x, z)?.blocks, cx, cz); // transferred to the worker
+    const region = buildRegion((x, z) => this.world.getChunk(x, z)?.blocks, cx, cz); // transferred to the worker
     const id = this.nextId++;
     this.meshCallbacks.set(id, (mesh) => {
       r.pending = false;
@@ -145,7 +142,7 @@ export class ChunkManager {
       this.applyMesh(cx, cz, r, mesh);
       r.meshedVersion = version;
     });
-    this.post({ type: 'mesh', id, padded }, [padded.buffer]);
+    this.post({ type: 'mesh', id, region, lighting: true }, [region.buffer]);
   }
 
   private applyMesh(cx: number, cz: number, r: ChunkRender, mesh: ChunkMesh) {
@@ -158,6 +155,7 @@ export class ChunkManager {
       g.setAttribute('normal', new THREE.BufferAttribute(buf.normals, 3, true));
       g.setAttribute('color', new THREE.BufferAttribute(buf.colors, 3, true));
       g.setAttribute('uv', new THREE.BufferAttribute(buf.uvs, 2));
+      g.setAttribute('light', new THREE.BufferAttribute(buf.light, 2, true));
       g.setIndex(new THREE.BufferAttribute(buf.indices, 1));
       g.computeBoundingSphere();
       const m = new THREE.Mesh(g, mat);

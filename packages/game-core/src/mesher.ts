@@ -16,6 +16,8 @@ export interface MeshBuffers {
   normals: Int8Array;
   colors: Uint8Array;
   uvs: Float32Array;
+  /** Per-vertex [sky, block] light, 0–255 (normalised in the shader). */
+  light: Uint8Array;
   indices: Uint32Array;
 }
 
@@ -30,6 +32,7 @@ class Builder {
   nor: number[] = [];
   col: number[] = [];
   uv: number[] = [];
+  lt: number[] = [];
   idx: number[] = [];
   vcount = 0;
   build(): MeshBuffers {
@@ -38,6 +41,7 @@ class Builder {
       normals: new Int8Array(this.nor),
       colors: new Uint8Array(this.col),
       uvs: new Float32Array(this.uv),
+      light: new Uint8Array(this.lt),
       indices: new Uint32Array(this.idx),
     };
   }
@@ -58,7 +62,9 @@ const DIRS: [number, 1 | -1][] = [
   [0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1],
 ];
 
-export function meshChunk(padded: Uint8Array): ChunkMesh {
+export interface PaddedLight { sky: Uint8Array; block: Uint8Array }
+
+export function meshChunk(padded: Uint8Array, light?: PaddedLight): ChunkMesh {
   const builders = { opaque: new Builder(), translucent: new Builder(), emissive: new Builder() };
   const dims = [CHUNK_SIZE, WORLD_HEIGHT, CHUNK_SIZE];
   const get = (x: number, y: number, z: number) => padded[padIndex(x, y, z)];
@@ -73,6 +79,21 @@ export function meshChunk(padded: Uint8Array): ChunkMesh {
   const p = [0, 0, 0];
   const n = [0, 0, 0];
   const mask = new Int32Array(Math.max(CHUNK_SIZE * WORLD_HEIGHT, CHUNK_SIZE * CHUNK_SIZE));
+  const lmask = new Int32Array(mask.length);
+  // Smooth light: average the (non-opaque) cells touching a vertex in the face plane.
+  const sampleLight = (qx: number, qy: number, qz: number, u: number, v: number, su: number, sv: number): number => {
+    if (!light) return 0x0f; // full sky, no block light
+    let s = 0, b = 0, n = 0;
+    for (let k = 0; k < 4; k++) {
+      const c = [qx, qy, qz];
+      if (k & 1) c[u] += su;
+      if (k & 2) c[v] += sv;
+      const pi = padIndex(c[0], c[1], c[2]);
+      if (k > 0 && occludes(padded[pi])) continue;
+      s += light.sky[pi]; b += light.block[pi]; n++;
+    }
+    return (Math.round(s / n) & 15) | ((Math.round(b / n) & 15) << 4);
+  };
 
   for (let f = 0; f < 6; f++) {
     const [d, s] = DIRS[f];
@@ -109,6 +130,8 @@ export function meshChunk(padded: Uint8Array): ChunkMesh {
           const a11 = ao(r, up, occ(1, 1));
           const a01 = ao(l, up, occ(-1, 1));
           mask[m] = (a | (a00 << 8) | (a10 << 10) | (a11 << 12) | (a01 << 14)) + 1;
+          lmask[m] = sampleLight(qx, qy, qz, u, v, -1, -1) | (sampleLight(qx, qy, qz, u, v, 1, -1) << 8)
+            | (sampleLight(qx, qy, qz, u, v, 1, 1) << 16) | (sampleLight(qx, qy, qz, u, v, -1, 1) << 24);
         }
       }
 
@@ -118,14 +141,15 @@ export function meshChunk(padded: Uint8Array): ChunkMesh {
         for (let i = 0; i < du; ) {
           const val = mask[m];
           if (!val) { i++; m++; continue; }
+          const lv = lmask[m];
           let w = 1;
-          while (i + w < du && mask[m + w] === val) w++;
+          while (i + w < du && mask[m + w] === val && lmask[m + w] === lv) w++;
           let h = 1;
           outer: while (j + h < dv) {
-            for (let k = 0; k < w; k++) if (mask[m + k + h * du] !== val) break outer;
+            for (let k = 0; k < w; k++) if (mask[m + k + h * du] !== val || lmask[m + k + h * du] !== lv) break outer;
             h++;
           }
-          emitQuad(builders, f, d, u, v, s, layer, i, j, w, h, val - 1);
+          emitQuad(builders, f, d, u, v, s, layer, i, j, w, h, val - 1, lv);
           for (let hh = 0; hh < h; hh++) for (let k = 0; k < w; k++) mask[m + k + hh * du] = 0;
           i += w; m += w;
         }
@@ -138,7 +162,10 @@ export function meshChunk(padded: Uint8Array): ChunkMesh {
     for (let z = 0; z < CHUNK_SIZE; z++)
       for (let x = 0; x < CHUNK_SIZE; x++) {
         const id = get(x, y, z);
-        if (id !== Block.Air && blockDef(id).plant) emitPlant(builders.opaque, x, y, z, id);
+        if (id !== Block.Air && blockDef(id).plant) {
+          const pi = padIndex(x, y, z);
+          emitPlant(builders.opaque, x, y, z, id, light ? light.sky[pi] : 15, light ? light.block[pi] : 0);
+        }
       }
 
   return {
@@ -159,7 +186,7 @@ function rgb(hex: number, k: number): [number, number, number] {
 function emitQuad(
   builders: { opaque: Builder; translucent: Builder; emissive: Builder },
   f: number, d: number, u: number, v: number, s: number,
-  layer: number, i: number, j: number, w: number, h: number, packed: number,
+  layer: number, i: number, j: number, w: number, h: number, packed: number, lightPacked: number,
 ) {
   const id = packed & 255;
   const ao = [(packed >> 8) & 3, (packed >> 10) & 3, (packed >> 12) & 3, (packed >> 14) & 3];
@@ -185,6 +212,8 @@ function emitQuad(
     const uu = c === 1 || c === 2 ? w : 0;
     const vv = c >= 2 ? h : 0;
     b.uv.push(uu, vv);
+    const lc = (lightPacked >>> (c * 8)) & 255;
+    b.lt.push((lc & 15) * 17, (lc >> 4) * 17);
   }
   b.vcount += 4;
   // Flip the diagonal when AO is anisotropic to avoid lighting seams.
@@ -195,7 +224,7 @@ function emitQuad(
   for (const t of tri) b.idx.push(base + t);
 }
 
-function emitPlant(b: Builder, x: number, y: number, z: number, id: number) {
+function emitPlant(b: Builder, x: number, y: number, z: number, id: number, sky: number, blk: number) {
   const def = blockDef(id);
   const height = id === Block.WheatSprout ? 0.45 : 0.9;
   const quads = [
@@ -212,6 +241,7 @@ function emitPlant(b: Builder, x: number, y: number, z: number, id: number) {
         const [r, g, bl] = rgb(c >= 2 ? def.top : def.side, c >= 2 ? 1 : 0.75);
         b.col.push(r, g, bl);
         b.uv.push(c === 1 || c === 2 ? 1 : 0, c >= 2 ? 1 : 0);
+        b.lt.push(sky * 17, blk * 17);
       });
       b.vcount += 4;
       const tri = side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];

@@ -12,6 +12,7 @@ import { Avatar, makeNameTag } from './avatar';
 import { AudioFx } from './audio';
 import { CreatureSystem } from './creatures';
 import { Particles, Sky, Weather, makeDetailTexture } from './effects';
+import { applyVoxelLighting } from './lighting';
 import { InputState, attachKeyboardMouse } from './input';
 import { DynamicResolution, PRESETS, type QualityPreset } from './quality';
 import type { NetClient } from './net';
@@ -135,6 +136,7 @@ export class Game {
   private remotes = new Map<string, RemotePlayer>();
   private myId: string | null = null;
   private wasInWater = false;
+  private lightUniforms = { uNight: { value: 0 } };
 
   constructor(private canvas: HTMLCanvasElement, private opts: GameOptions) {
     const { save, settings } = opts;
@@ -178,6 +180,8 @@ export class Game {
       translucent: new THREE.MeshLambertMaterial({ vertexColors: true, map: detail, transparent: true, opacity: 0.62, depthWrite: false }),
       emissive: new THREE.MeshBasicMaterial({ vertexColors: true, map: detail }),
     };
+    applyVoxelLighting(materials.opaque, this.lightUniforms);
+    applyVoxelLighting(materials.translucent, this.lightUniforms);
 
     this.world = new World(opts.net ? opts.net.welcome.seed : save.seed, planet.id);
     if (opts.net) {
@@ -927,6 +931,7 @@ export class Game {
     this.sun.target.position.set(this.body.x, this.body.y, this.body.z);
     this.sun.intensity = 1.8 * d * (this.weather?.raining ? 0.5 : 1);
     this.hemi.intensity = 0.45 + 1.35 * d;
+    this.lightUniforms.uNight.value = 1 - d;
     if (this.weather) {
       const fog = this.scene.fog as THREE.Fog;
       const base = PRESETS[this.opts.settings.quality].renderDistance * 16;

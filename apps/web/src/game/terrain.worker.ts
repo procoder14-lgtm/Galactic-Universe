@@ -1,10 +1,11 @@
 /// <reference lib="webworker" />
-import { TerrainGenerator, meshChunk, type ChunkMesh } from '@galactic/game-core';
+import { TerrainGenerator, computeLight, meshChunk, paddedFromRegion, type ChunkMesh } from '@galactic/game-core';
 import type { PlanetId } from '@galactic/shared';
 
 export type WorkerRequest =
   | { type: 'gen'; id: number; seed: number; planet: PlanetId; cx: number; cz: number }
-  | { type: 'mesh'; id: number; padded: Uint8Array };
+  /** region = 3×3 chunks around the target chunk (see game-core/light.ts). */
+  | { type: 'mesh'; id: number; region: Uint8Array; lighting: boolean };
 
 export type WorkerResponse =
   | { type: 'gen'; id: number; cx: number; cz: number; blocks: Uint8Array }
@@ -14,7 +15,7 @@ let gen: TerrainGenerator | null = null;
 
 function transferables(m: ChunkMesh): Transferable[] {
   return [m.opaque, m.translucent, m.emissive].flatMap((b) => [
-    b.positions.buffer, b.normals.buffer, b.colors.buffer, b.uvs.buffer, b.indices.buffer,
+    b.positions.buffer, b.normals.buffer, b.colors.buffer, b.uvs.buffer, b.light.buffer, b.indices.buffer,
   ]) as Transferable[];
 }
 
@@ -26,7 +27,9 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
     const res: WorkerResponse = { type: 'gen', id: msg.id, cx: msg.cx, cz: msg.cz, blocks };
     (self as unknown as Worker).postMessage(res, [blocks.buffer]);
   } else {
-    const mesh = meshChunk(msg.padded);
+    const light = msg.lighting ? computeLight(msg.region) : undefined;
+    const p = paddedFromRegion(msg.region, light);
+    const mesh = meshChunk(p.padded, p.light);
     const res: WorkerResponse = { type: 'mesh', id: msg.id, mesh };
     (self as unknown as Worker).postMessage(res, transferables(mesh));
   }
