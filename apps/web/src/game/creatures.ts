@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { CREATURE_SPEC, type CreatureKind } from '@galactic/game-core';
 
 /** Render-side view of a creature (from the local sim or a server snapshot). */
-export interface CreatureVisual { id: number; kind: CreatureKind; x: number; y: number; z: number; yaw: number; hurt: boolean }
+export interface CreatureVisual { id: number; kind: CreatureKind; x: number; y: number; z: number; yaw: number; hurt: boolean; flags?: number }
 
-interface Entry { group: THREE.Group; legs: THREE.Object3D[]; phase: number; target: THREE.Vector3; yaw: number; last: THREE.Vector3; seen: number }
+interface Entry { group: THREE.Group; legs: THREE.Object3D[]; phase: number; target: THREE.Vector3; yaw: number; last: THREE.Vector3; seen: number; glow?: THREE.MeshBasicMaterial; kind: CreatureKind; flags: number }
 
 function buildMesh(kind: CreatureKind): { group: THREE.Group; legs: THREE.Object3D[] } {
   const g = new THREE.Group();
@@ -43,6 +43,48 @@ function buildMesh(kind: CreatureKind): { group: THREE.Group; legs: THREE.Object
       legs.push(lg);
       g.add(lg);
     }
+  } else if (kind === 'drone') {
+    // Hovering gun drone: body, ring of rotor pods, red sensor eye, glowing undercarriage.
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.35, 0.7), mat(0x3a3f50));
+    body.position.y = 0.3;
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, 0.05), new THREE.MeshBasicMaterial({ color: 0xff3a3a }));
+    eye.position.set(0, 0.32, -0.37);
+    const under = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.06, 0.4), new THREE.MeshBasicMaterial({ color: 0xff6a4a }));
+    under.position.y = 0.1;
+    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.4), mat(0x22252f));
+    gun.position.set(0, 0.18, -0.3);
+    g.add(body, eye, under, gun);
+    for (const [x, z] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) {
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.3), mat(0x5a6070));
+      pod.position.set(x, 0.42, z);
+      legs.push(pod);
+      g.add(pod);
+    }
+  } else if (kind === 'brute') {
+    // Heavy armoured charger with a glowing core that flares when it winds up.
+    const core = new THREE.MeshBasicMaterial({ color: 0xff8a3a });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 0.8), mat(0x4a3a34));
+    torso.position.y = 1.35;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.5, 0.2), mat(0x2a2d38));
+    plate.position.set(0, 1.45, -0.45);
+    const c = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.05), core);
+    c.position.set(0, 1.45, -0.56);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.5), mat(0x2a2d38));
+    head.position.set(0, 1.98, -0.2);
+    g.add(torso, plate, c, head);
+    for (const x of [-0.35, 0.35]) {
+      const lg = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.9, 0.4).translate(0, -0.45, 0), mat(0x2a2d38));
+      lg.position.set(x, 0.9, 0);
+      legs.push(lg);
+      g.add(lg);
+    }
+    for (const x of [-0.75, 0.75]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.1, 0.45).translate(0, -0.5, 0), mat(0x4a3a34));
+      arm.position.set(x, 1.75, 0);
+      legs.push(arm);
+      g.add(arm);
+    }
+    g.userData.glow = core;
   } else if (kind === 'warden') {
     // Boss: hulking crystal golem.
     const crystal = new THREE.MeshBasicMaterial({ color: 0x58e0ff });
@@ -114,7 +156,7 @@ export class CreatureView {
       if (!e) {
         const { group, legs } = buildMesh(s.kind);
         group.position.set(s.x, s.y, s.z);
-        e = { group, legs, phase: 0, target: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw, last: new THREE.Vector3(s.x, s.y, s.z), seen: now };
+        e = { group, legs, phase: 0, target: new THREE.Vector3(s.x, s.y, s.z), yaw: s.yaw, last: new THREE.Vector3(s.x, s.y, s.z), seen: now, glow: group.userData.glow, kind: s.kind, flags: 0 };
         this.entries.set(s.id, e);
         this.group.add(group);
       }
@@ -122,6 +164,7 @@ export class CreatureView {
       e.yaw = s.yaw;
       e.seen = now;
       e.group.scale.setScalar(s.hurt ? 1.12 : 1);
+      e.flags = s.flags ?? 0;
     }
     for (const [id, e] of this.entries) if (e.seen !== now) this.remove(id);
   }
@@ -137,7 +180,16 @@ export class CreatureView {
       const speed = e.group.position.distanceTo(e.last) / Math.max(dt, 1e-3);
       e.last.copy(e.group.position);
       e.phase += dt * Math.min(speed, 8) * 3;
-      e.legs.forEach((l, k) => { l.rotation.x = Math.sin(e.phase + k * Math.PI) * 0.5; });
+      if (e.kind === 'drone') {
+        e.legs.forEach((l, k) => { l.rotation.y += dt * (14 + k); });
+        e.group.position.y += Math.sin(performance.now() / 300 + e.phase) * 0.003;
+      } else e.legs.forEach((l, k) => { l.rotation.x = Math.sin(e.phase + k * Math.PI) * 0.5; });
+      // Brute telegraph: core flares and the body crouches while winding up; dims when stunned.
+      if (e.glow) {
+        const wind = (e.flags & 2) !== 0, stun = (e.flags & 8) !== 0, charge = (e.flags & 4) !== 0;
+        e.glow.color.setHex(wind ? (Math.floor(performance.now() / 80) % 2 ? 0xffffff : 0xff3a1a) : stun ? 0x404040 : charge ? 0xff3a1a : 0xff8a3a);
+        e.group.rotation.x = wind ? 0.15 : charge ? 0.3 : 0;
+      }
     }
   }
 

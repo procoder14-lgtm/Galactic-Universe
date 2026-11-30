@@ -294,3 +294,12 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .swatches button { width: 34px; height: 34px; border-radius: 8px; border: 2px solid rgba(255, 255, 255, 0.25); cursor: pointer; }
 .swatches button.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+/* ───────── Operations ───────── */
+.op-tracker { position: absolute; top: calc(68px + var(--safe-t)); right: calc(10px + var(--safe-r)); text-align: right !important; background: rgba(40, 10, 20, 0.7); border: 1px solid rgba(255, 90, 106, 0.5); border-radius: 10px; padding: 0.4em 0.9em; text-align: center; font-size: 0.85em; max-width: min(520px, 80vw); }
+.op-tracker b { color: #ff8a9a; }
+.op-tracker.success { border-color: var(--good); background: rgba(20, 50, 20, 0.7); }
+.op-tracker.success b { color: var(--good); }
+.op-marker { position: absolute; transform: translate(-50%, -50%); color: #ff5a6a; font-size: 20px; text-shadow: 0 0 6px #ff2a3a; display: flex; flex-direction: column; align-items: center; }
+.op-marker span { font-size: 10px; color: #fff; text-shadow: 0 1px 2px #000; }
+.op-marker.edge { opacity: 0.85; }
+.ops-board .banner { margin: 0 0 0.6em; }

@@ -28,6 +28,17 @@ export function Hud({ hud, game, settings }: { hud: HudState; game: Game; settin
           <span className="chip mono">{hud.fps} FPS · res {Math.round(hud.renderScale * 100)}% · {hud.stats.chunks} chunks · {(hud.stats.triangles / 1000).toFixed(0)}k tris · {hud.stats.drawCalls} draws · {hud.stats.lodTiles} LOD · {hud.pos.join(', ')}</span>
         )}
       </div>
+      {hud.op && (
+        <div className={`op-tracker ${hud.op.status}`} role="status">
+          <b>{hud.op.icon} {hud.op.name}</b>
+          <div>{hud.op.text}{hud.op.distance !== null ? ` · ${hud.op.distance} m` : ''}</div>
+        </div>
+      )}
+      {hud.op?.marker && (
+        <div className={`op-marker ${hud.op.marker.edge ? 'edge' : ''}`} style={{ left: `${hud.op.marker.x * 100}%`, top: `${hud.op.marker.y * 100}%` }} aria-hidden>
+          ◆<span>{hud.op.distance} m</span>
+        </div>
+      )}
       {game.missions.active.length > 0 && (
         <div className="mission-tracker" aria-label="Active missions">
           {game.missions.active.map((a) => {

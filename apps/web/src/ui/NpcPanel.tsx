@@ -3,9 +3,10 @@ import { TRADE_PRICES, availableMissions, canComplete, missionDef, objectiveProg
 import { itemDef } from '@galactic/shared';
 import type { Game, Hud } from '../game/Game';
 import { ItemIcon } from './ItemIcon';
+import { OpsBoard } from './OpsBoard';
 
 export function NpcPanel({ game, hud, onClose }: { game: Game; hud: Hud; onClose: () => void }) {
-  const [tab, setTab] = useState<'missions' | 'trade'>('missions');
+  const [tab, setTab] = useState<'missions' | 'trade' | 'ops'>('missions');
   void hud; // re-render on HUD updates (inventory/missions change)
   const m = game.missions;
   const avail = availableMissions(m);
@@ -26,6 +27,7 @@ export function NpcPanel({ game, hud, onClose }: { game: Game; hud: Hud; onClose
           <div className="seg">
             <button className={tab === 'missions' ? 'on' : ''} onClick={() => setTab('missions')}>Missions</button>
             <button className={tab === 'trade' ? 'on' : ''} onClick={() => setTab('trade')}>Trade</button>
+            <button className={tab === 'ops' ? 'on' : ''} onClick={() => setTab('ops')}>Operations</button>
           </div>
           <span className="chip good">◈ {m.credits} credits</span>
         </div>
@@ -64,6 +66,7 @@ export function NpcPanel({ game, hud, onClose }: { game: Game; hud: Hud; onClose
           </>
         )}
 
+        {tab === 'ops' && <OpsBoard game={game} hud={hud} onStarted={onClose} />}
         {tab === 'trade' && (
           <ul className="recipes">
             {Object.entries(TRADE_PRICES).map(([item, p]) => (

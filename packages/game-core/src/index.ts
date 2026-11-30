@@ -20,3 +20,5 @@ export * from './travel.js';
 export * from './suits.js';
 export * from './progression.js';
 export * from './parkour.js';
+export * from './structures.js';
+export * from './operations.js';

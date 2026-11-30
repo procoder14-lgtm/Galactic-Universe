@@ -9,7 +9,9 @@ import {
   missionDef, type MissionState, type ObjectiveType, planetSeed, travelSave, JUMP_FUEL, STATION_DECK,
   ABILITIES, SUITS, XP_REWARDS, absorbDamage, addXp, blinkTarget, castAbility, damageMultiplier, mantleTarget, newCombatState,
   newParkour, newProgression, rankUpAbility, rareDrop, sideWall, suitLook, tickCombat, unlockSuit, upgradeWeapon, wallAhead,
-  weaponBonus, type CombatState, type ParkourState, type Progression, type SuitId, type AbilityId, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
+  weaponBonus, type CombatState, type ParkourState, type Progression, type SuitId, type AbilityId,
+  OP_INFO, activateOperation, buildArena, buildBeacon, buildFortress, buildLab, buildReactor, freeCaptive, garrison, opObjective,
+  opReactorHit, opReward, planOperation, tickOperation, type OpState, type OpType, type CreatureKind, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
 } from '@galactic/game-core';
 import { ChunkManager } from './chunks';
 import { Avatar, makeNameTag } from './avatar';
@@ -71,6 +73,7 @@ export interface Hud {
   chat: ChatLine[];
   underwater: boolean;
   piloting: { speed: number; altitude: number } | null;
+  op: { name: string; icon: string; text: string; status: string; distance: number | null; marker: { x: number; y: number; edge: boolean } | null } | null;
   exo: {
     suit: SuitId; energy: number; maxEnergy: number; shield: number; maxShield: number; overshield: number; veiled: boolean;
     abilities: { id: AbilityId; name: string; cooldown: number; maxCooldown: number; cost: number; rank: number }[];
@@ -143,6 +146,12 @@ export class Game {
   private pendingSlam = false;
   private shake = 0;
   private arcShots = 0;
+  /** Active operation (single-player). */
+  op: OpState | null = null;
+  private opBuilt = new Set<string>();
+  private opPrevAlive = 0;
+  private opCaptive: { avatar: Avatar; body: Body } | null = null;
+  private opEndT = 0;
   private dynRes: DynamicResolution;
   private listeners = new Set<() => void>();
   private detachInput: () => void;
@@ -292,7 +301,7 @@ export class Game {
       selected: this.inventory.selected, camera: 'first', flying: false, fps: 0, renderScale: 1, pos: [0, 0, 0], target: null,
       breakProgress: 0, toasts: [], dead: false, nearStation: false, timeLabel: '', weather: 'Clear',
       stats: { chunks: 0, triangles: 0, drawCalls: 0, lodTiles: 0 }, online: opts.net ? { status: 'connected', players: this.remotes.size + 1 } : null,
-      chat: [], underwater: false, piloting: null, exo: null as unknown as Hud['exo'], players: [], tradeOffers: [],
+      chat: [], underwater: false, piloting: null, op: null, exo: null as unknown as Hud['exo'], players: [], tradeOffers: [],
     };
     this.hud.exo = this.exoHud();
 
@@ -348,6 +357,7 @@ export class Game {
     this.avatar.dispose();
     this.npc?.avatar.dispose();
     this.vfx.dispose();
+    this.opCaptive?.avatar.dispose();
     this.ship?.group.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
     for (const r of this.remotes.values()) r.avatar.dispose();
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
@@ -645,7 +655,8 @@ export class Game {
           this.emit();
           break;
         case 'creatures':
-          this.creatures.set(m.list.map(([id, k, x, y, z, yaw, hurt]) => ({ id, kind: CREATURE_KINDS[k] ?? 'grazer', x, y, z, yaw, hurt: hurt === 1 })));
+          this.creatures.set(m.list.map(([id, k, x, y, z, yaw, flags]) => ({ id, kind: CREATURE_KINDS[k] ?? 'grazer', x, y, z, yaw, hurt: (flags & 1) === 1, flags })));
+          this.vfx.syncBolts((m.proj ?? []).map(([id, x, y, z]) => ({ id, x, y, z })));
           break;
         case 'vitals': {
           const prev = this.vitals.health;
@@ -738,6 +749,7 @@ export class Game {
       tickCombat(this.combat, dt);
       this.vfx.update(dt);
       this.updateCreatures(dt);
+      this.tickOps(dt);
       this.updateNpc(dt);
       this.syncShipMesh(dt);
       this.updateTracers(dt);
@@ -1243,6 +1255,171 @@ export class Game {
     return false;
   }
 
+  // ───────────────────────── operations ─────────────────────────
+
+  startOperation(type: OpType, difficulty: 1 | 2 | 3) {
+    if (this.opts.net) { this.toast('Operations are single-player for now', 'warn'); return; }
+    if (this.op && this.op.status !== 'success' && this.op.status !== 'failed') { this.toast('Finish or abandon your current operation first', 'warn'); return; }
+    if (this.isStation) { this.toast('Operations take place on planets', 'warn'); return; }
+    this.clearOperation();
+    this.op = planOperation(type, difficulty, { x: this.body.x, y: this.body.y, z: this.body.z }, Math.random);
+    this.audio.play('quest');
+    this.toast(`Operation started: ${OP_INFO[type].name} — follow the marker`, 'good');
+    this.emit();
+  }
+
+  abandonOperation() {
+    if (!this.op) return;
+    this.toast('Operation abandoned', 'warn');
+    this.clearOperation();
+    this.emit();
+  }
+
+  private clearOperation() {
+    if (this.creatureSim) {
+      for (const c of this.creatureSim.list) c.ops = false; // leftovers become normal wildlife/enemies
+      this.creatureSim.objective = null;
+      this.creatureSim.natural = true;
+    }
+    if (this.opCaptive) { this.scene.remove(this.opCaptive.avatar.root); this.opCaptive.avatar.dispose(); this.opCaptive = null; }
+    this.op = null;
+    this.opBuilt.clear();
+    this.opPrevAlive = 0;
+  }
+
+  private areaLoaded(x: number, z: number, r: number) {
+    for (let dz = -r; dz <= r; dz += 8) for (let dx = -r; dx <= r; dx += 8) if (!this.world.getChunk(Math.floor((x + dx) / 16), Math.floor((z + dz) / 16))) return false;
+    return true;
+  }
+
+  private spawnOps(kinds: CreatureKind[], at: { x: number; z: number }, spread: number) {
+    if (!this.creatureSim) return;
+    const live = this.creatureSim.list.filter((c) => c.ops).length;
+    for (const kind of kinds.slice(0, Math.max(0, 14 - live))) {
+      const a = Math.random() * Math.PI * 2, r = spread * (0.5 + Math.random() * 0.5);
+      const x = Math.floor(at.x + Math.cos(a) * r), z = Math.floor(at.z + Math.sin(a) * r);
+      const y = this.world.surfaceY(x, z);
+      if (y < 0) continue;
+      const c = this.creatureSim.spawnAt(kind, x + 0.5, y + (kind === 'drone' ? 4 : 0.05), z + 0.5);
+      c.ops = true;
+      c.ai = 'chase'; c.target = 'me'; c.lastSeen = { x: this.body.x, z: this.body.z };
+      if (kind === 'warden' && this.op) { c.health *= 0.7 + 0.3 * this.op.difficulty; }
+      this.opPrevAlive++;
+    }
+  }
+
+  private tickOps(dt: number) {
+    const s = this.op;
+    if (!s || !this.creatureSim) return;
+    const me = { x: this.body.x, y: this.body.y, z: this.body.z };
+    if (s.status === 'success' || s.status === 'failed') {
+      this.opEndT -= dt;
+      if (this.opEndT <= 0) { this.clearOperation(); this.emit(); }
+      return;
+    }
+    // Build the site once its chunks are loaded and the player is close.
+    if (s.status === 'travel' && s.type !== 'exploration' && Math.hypot(me.x - s.site.x, me.z - s.site.z) < 60 && this.areaLoaded(s.site.x, s.site.z, 12)) {
+      const g = garrison(s, Math.random);
+      if (s.type === 'assault') { const f = buildFortress(this.world, s.site.x, s.site.z); s.site.y = f.center.y; this.spawnOps(g, s.site, 6); }
+      if (s.type === 'rescue') {
+        const lab = buildLab(this.world, s.site.x, s.site.z);
+        s.site.y = lab.captive.y;
+        const avatar = new Avatar(0xf0f0f0, 0x40e0a0, { helmet: 1, suit: 'aegis' });
+        avatar.root.add(makeNameTag('Dr. Imra Sol'));
+        avatar.root.position.set(lab.captive.x, lab.captive.y, lab.captive.z);
+        this.scene.add(avatar.root);
+        this.opCaptive = { avatar, body: { ...lab.captive, vx: 0, vy: 0, vz: 0, onGround: false } };
+        this.spawnOps(g, s.site, 9);
+      }
+      if (s.type === 'defence') { const r = buildReactor(this.world, s.site.x, s.site.z); s.site.y = r.y; this.creatureSim.objective = r; this.creatureSim.natural = false; }
+      if (s.type === 'survival') { s.site.y = buildArena(this.world, s.site.x, s.site.z).y; this.creatureSim.natural = false; }
+      if (s.type === 'boss') { const a = buildArena(this.world, s.site.x, s.site.z); s.site.y = a.y; this.spawnOps(g, s.site, 3); }
+      activateOperation(s);
+      this.opPrevAlive = this.creatureSim.list.filter((c) => c.ops).length;
+      s.alive = this.opPrevAlive;
+      this.toast(`${OP_INFO[s.type].name}: ${opObjective(s).text}`, 'warn');
+    }
+    // Exploration beacons are built lazily as their chunks stream in.
+    if (s.type === 'exploration') for (const b of s.beacons) {
+      const key = `${b.x},${b.z}`;
+      if (!this.opBuilt.has(key) && this.areaLoaded(b.x, b.z, 2)) { const p = buildBeacon(this.world, b.x, b.z); b.y = p.y; this.opBuilt.add(key); }
+    }
+    // Count kills of operation enemies.
+    const alive = this.creatureSim.list.filter((c) => c.ops).length;
+    if (alive < this.opPrevAlive) s.killed += this.opPrevAlive - alive;
+    if (s.type === 'boss' && s.status === 'active' && !this.creatureSim.list.some((c) => c.kind === 'warden' && c.ops)) s.bossDown = true;
+    this.opPrevAlive = alive;
+    s.alive = alive;
+    // Rescue: free the captive, then they follow you.
+    if (this.opCaptive) {
+      const cb = this.opCaptive.body;
+      if (s.status === 'extract' && !this.hud.dead) {
+        const dx = me.x - cb.x, dz = me.z - cb.z, d = Math.hypot(dx, dz);
+        if (d > 24) { cb.x = me.x - 1.5; cb.z = me.z - 1.5; cb.y = me.y; }
+        const sp = d > 2.5 ? Math.min(6.5, d * 1.5) : 0;
+        cb.vx = (dx / (d || 1)) * sp; cb.vz = (dz / (d || 1)) * sp;
+        cb.vy -= PLAYER.gravity * dt;
+        const was = { x: cb.x, z: cb.z };
+        moveBody(cb, dt, (x, y, z) => this.world.solidAt(x, y, z), { stepUp: true });
+        if (sp > 0 && cb.onGround && Math.hypot(cb.x - was.x, cb.z - was.z) < sp * dt * 0.3) cb.vy = 8;
+        this.opCaptive.avatar.root.position.set(cb.x, cb.y, cb.z);
+        this.opCaptive.avatar.root.rotation.y = Math.atan2(-dx, -dz);
+        this.opCaptive.avatar.animate(dt, sp, 0, false);
+      } else this.opCaptive.avatar.animate(dt, 0, 0, false);
+    }
+    const out = tickOperation(s, dt, { player: me, alive: !this.hud.dead }, Math.random);
+    const status = (): OpState['status'] => s.status;
+    if (out.spawnWave) {
+      const a = Math.random() * Math.PI * 2;
+      const from = s.type === 'rescue' ? { x: me.x + Math.cos(a) * 20, z: me.z + Math.sin(a) * 20 } : { x: s.site.x + Math.cos(a) * 16, z: s.site.z + Math.sin(a) * 16 };
+      this.spawnOps(out.spawnWave, from, 6);
+      this.audio.play('hurt');
+    }
+    if (out.message) this.toast(out.message, status() === 'failed' ? 'warn' : 'good');
+    if (status() === 'success') {
+      const r = opReward(s.type, s.difficulty, Math.random());
+      this.missions.credits += r.credits;
+      for (const it of r.items) this.inventory.add(it.item, it.count);
+      this.gainXp(r.xp);
+      this.audio.play('quest');
+      this.toast(`Reward: ${r.credits}◈ · ${r.xp} XP · ${r.items.map((i) => `${i.count}× ${itemDef(i.item)?.name}`).join(', ')}`, 'good');
+      this.syncInventory();
+      this.opEndT = 5;
+    }
+    if (status() === 'failed') this.opEndT = 5;
+  }
+
+  /** Called from interaction: free the rescue captive when the player uses them. */
+  private captiveRay(origin: THREE.Vector3, dir: THREE.Vector3): boolean {
+    if (!this.opCaptive || !this.op || this.op.captiveFreed) return false;
+    const b = this.opCaptive.body;
+    const box = new THREE.Box3(new THREE.Vector3(b.x - 0.5, b.y, b.z - 0.5), new THREE.Vector3(b.x + 0.5, b.y + 1.9, b.z + 0.5));
+    const hit = new THREE.Ray(origin, dir).intersectBox(box, new THREE.Vector3());
+    return !!hit && hit.distanceTo(origin) < 4.5;
+  }
+
+  private opHud(): Hud['op'] {
+    const s = this.op;
+    if (!s) return null;
+    const info = OP_INFO[s.type];
+    const obj = opObjective(s);
+    const text = s.status === 'success' ? 'Operation complete!' : s.status === 'failed' ? `Failed: ${s.failReason}` : obj.text;
+    let marker: { x: number; y: number; edge: boolean } | null = null;
+    let distance: number | null = null;
+    if (obj.waypoint && s.status !== 'success' && s.status !== 'failed') {
+      const w = obj.waypoint;
+      const wy = w.y > 0 ? w.y + 2.5 : this.body.y + 2;
+      distance = Math.round(Math.hypot(w.x - this.body.x, w.z - this.body.z));
+      const v = new THREE.Vector3(w.x, wy, w.z).project(this.camera);
+      const behind = v.z > 1;
+      let x = behind ? -v.x : v.x, y = behind ? -v.y : v.y;
+      const edge = behind || Math.abs(x) > 0.92 || Math.abs(y) > 0.85;
+      if (edge) { const m = Math.max(Math.abs(x) / 0.92, Math.abs(y) / 0.85, 1); x /= m; y /= m; if (behind) y = -0.85; }
+      marker = { x: (x + 1) / 2, y: (1 - y) / 2, edge };
+    }
+    return { name: info.name, icon: info.icon, text, status: s.status, distance, marker };
+  }
+
   private updateCreatures(dt: number) {
     if (this.creatureSim) {
       const attacks = this.creatureSim.update(dt, [{ id: 'me', x: this.body.x, y: this.body.y, z: this.body.z, alive: !this.hud.dead && !this.paused, hidden: this.combat.veilT > 0 }], this.sky.isNight, this.mode === 'creative');
@@ -1253,10 +1430,10 @@ export class Game {
       for (const e of this.creatureSim.events) {
         if (e.type === 'shockwave') { this.vfx.ring(e.x, e.y, e.z, e.r, 0x58e0ff, 0.6); this.shake = 0.3; }
         if (e.type === 'phase') this.toast('The Warden calls in drone reinforcements!', 'warn');
-        if (e.type === 'objective_hit') this.opsObjectiveHit?.(e.damage);
+        if (e.type === 'objective_hit' && this.op) { opReactorHit(this.op, e.damage); this.audio.play('hit'); }
       }
       this.vfx.syncBolts(this.creatureSim.projectiles);
-      this.creatures.set(this.creatureSim.list.map((c) => ({ id: c.id, kind: c.kind, x: c.body.x, y: c.body.y, z: c.body.z, yaw: c.yaw, hurt: c.hurtT > 0 })));
+      this.creatures.set(this.creatureSim.list.map((c) => ({ id: c.id, kind: c.kind, x: c.body.x, y: c.body.y, z: c.body.z, yaw: c.yaw, hurt: c.hurtT > 0, flags: (c.ai === 'windup' ? 2 : 0) | (c.ai === 'charge' ? 4 : 0) | (c.ai === 'stunned' ? 8 : 0) })));
       this.creatures.update(dt, true);
     } else this.creatures.update(dt, false);
   }
@@ -1461,6 +1638,11 @@ export class Game {
       this.hudTarget = 'Starship — use/place to board';
       this.highlight.visible = false;
       if (this.input.take('use')) { this.input.placing = false; this.board(); }
+      return;
+    }
+    if (this.captiveRay(origin, dir)) {
+      this.hudTarget = 'Dr. Imra Sol — use/place to free';
+      if (this.input.take('use') || attackPressed) { freeCaptive(this.op!); this.toast('Scientist freed! Escort her to the extraction point', 'good'); this.audio.play('quest'); }
       return;
     }
     const npcD = this.npcRay(origin, dir, 4.5 + extra);
@@ -1768,6 +1950,7 @@ export class Game {
       timeLabel: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
       weather: this.weather?.raining ? (PLANETS[this.world.planet].id === 'glacius' ? 'Snow' : 'Rain') : 'Clear',
       exo: this.exoHud(),
+      op: this.opHud(),
       piloting: this.piloting && this.ship ? { speed: Math.round(Math.hypot(this.ship.body.vx, this.ship.body.vy, this.ship.body.vz)), altitude: Math.round(this.ship.body.y) } : null,
       players: [...this.remotes.entries()].map(([id, r]) => ({ id, name: r.name })),
       stats: { chunks: st.chunks, triangles: st.triangles, drawCalls: this.renderer.info.render.calls, lodTiles: this.lod.tileCount },

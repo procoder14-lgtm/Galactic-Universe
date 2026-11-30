@@ -112,7 +112,11 @@ export class CreatureSim {
       this.spawnT = 3;
       const near = alive[Math.floor(this.rng() * alive.length)];
       if (kind === 'grazer' && !(isNight && this.rng() < 0.5)) this.trySpawn('grazer', near);
-      else if (!peaceful && (isNight || kind === 'scuttler' && this.rng() < 0.3)) this.trySpawn(isNight && this.rng() < 0.35 ? 'stalker' : 'scuttler', near);
+      else if (!peaceful && (isNight || kind === 'scuttler' && this.rng() < 0.3)) {
+        // Night brings a mixed force: flankers, gun drones and the occasional brute.
+        const r = this.rng();
+        this.trySpawn(!isNight ? 'scuttler' : r < 0.3 ? 'stalker' : r < 0.5 ? 'drone' : r < 0.6 ? 'brute' : 'scuttler', near);
+      }
     }
 
     for (let i = this.list.length - 1; i >= 0; i--) {
