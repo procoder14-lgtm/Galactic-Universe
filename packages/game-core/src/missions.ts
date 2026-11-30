@@ -21,10 +21,10 @@ export interface MissionDef {
 
 export const MISSIONS: MissionDef[] = [
   {
-    id: 'first_steps', title: 'First Steps', brief: 'Vex needs proof you can survive out here. Gather timber and build a Fabricator.',
+    id: 'first_steps', title: 'First Steps', brief: 'Vex needs proof you can survive out here. Gather timber and build a Crafting Table — the first step to a Fabricator.',
     objectives: [
       { type: 'collect', id: 'log', count: 4, label: 'Collect 4 Logs' },
-      { type: 'craft', id: 'crafting_table', count: 1, label: 'Craft a Fabricator' },
+      { type: 'craft', id: 'workbench', count: 1, label: 'Craft a Crafting Table (4 planks)' },
     ],
     reward: { credits: 40, items: [{ item: 'bread', count: 3 }] },
   },

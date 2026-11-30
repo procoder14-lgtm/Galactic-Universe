@@ -7,7 +7,11 @@ import type { World } from './world.js';
  * Creature simulation shared by single-player (browser) and the multiplayer server.
  * No rendering here — the client draws whatever states it is given.
  */
-export type CreatureKind = 'grazer' | 'scuttler' | 'stalker' | 'warden' | 'drone' | 'brute';
+export type CreatureKind = 'grazer' | 'scuttler' | 'stalker' | 'warden' | 'drone' | 'brute' | 'vulpin' | 'rollo' | 'tinker' | 'sentry';
+/** Companion droids (crafted, never wild). */
+export const DROID_KINDS: CreatureKind[] = ['rollo', 'tinker', 'sentry'];
+/** Wild creatures that can be tamed, and the food that wins them over. */
+export const TAME_FOOD: Partial<Record<CreatureKind, string[]>> = { grazer: ['wheat'], vulpin: ['raw_meat', 'cooked_meat'] };
 export type AiState = 'idle' | 'wander' | 'chase' | 'attack' | 'flee' | 'retreat' | 'windup' | 'charge' | 'stunned';
 
 export interface CreatureState {
@@ -25,6 +29,12 @@ export interface CreatureState {
   lastSeen: { x: number; z: number } | null;
   /** Spawned by an operation: never despawns by distance or daylight. */
   ops?: boolean;
+  /** Companion: id of the player it belongs to (pets and droids). Never despawns, never hostile to players. */
+  owner?: string;
+  /** Feeding progress toward taming. */
+  tameTries?: number;
+  /** Companion told to stay put. */
+  sit?: boolean;
   /** Boss phase (warden). */
   phase?: number;
   special?: number;
@@ -36,7 +46,10 @@ export interface Projectile { id: number; x: number; y: number; z: number; vx: n
 export type SimEvent =
   | { type: 'shockwave'; x: number; y: number; z: number; r: number }
   | { type: 'objective_hit'; damage: number }
-  | { type: 'phase'; id: number; phase: number };
+  | { type: 'phase'; id: number; phase: number }
+  | { type: 'companion_kill'; owner: string; kind: CreatureKind; drop: { item: string; count: number } }
+  | { type: 'zap'; x: number; y: number; z: number; tx: number; ty: number; tz: number; color: number }
+  | { type: 'heal'; owner: string; amount: number; x: number; y: number; z: number };
 
 export interface CreatureSpec {
   health: number; speed: number; w: number; h: number; hostile: boolean;
@@ -44,7 +57,7 @@ export interface CreatureSpec {
 }
 
 export const CREATURE_SPEC: Record<CreatureKind, CreatureSpec> = {
-  grazer: { health: 8, speed: 1.6, w: 0.9, h: 1.1, hostile: false, damage: 0, sight: 8, drop: 'ration', dropCount: 1 },
+  grazer: { health: 8, speed: 1.6, w: 0.9, h: 1.1, hostile: false, damage: 0, sight: 8, drop: 'raw_meat', dropCount: 2 },
   scuttler: { health: 10, speed: 3.2, w: 0.8, h: 0.7, hostile: true, damage: 2, sight: 16, drop: 'star_crystal', dropCount: 1 },
   /** Night hunter: tougher, smarter, hunts in packs. */
   /** Boss: slow, heavily armoured crystalline guardian. */
@@ -54,6 +67,14 @@ export const CREATURE_SPEC: Record<CreatureKind, CreatureSpec> = {
   /** Armoured charger: telegraphs, then rushes in a straight line; stunned if it hits a wall. */
   brute: { health: 40, speed: 2.2, w: 1.2, h: 2.2, hostile: true, damage: 5, sight: 18, drop: 'plasteel', dropCount: 2 },
   stalker: { health: 18, speed: 3.6, w: 0.7, h: 1.9, hostile: true, damage: 3, sight: 22, drop: 'energy_cell', dropCount: 2 },
+  /** Small fox-like critter: shy in the wild, a loyal fighter once tamed with meat. */
+  vulpin: { health: 12, speed: 3.4, w: 0.6, h: 0.8, hostile: false, damage: 3, sight: 10, drop: 'raw_meat', dropCount: 1 },
+  /** Rolling scout droid: fast, rams enemies. */
+  rollo: { health: 30, speed: 4.6, w: 0.6, h: 0.9, hostile: false, damage: 3, sight: 14, drop: 'metal_plate', dropCount: 2 },
+  /** Utility droid: repairs its owner's health over time. */
+  tinker: { health: 40, speed: 3.2, w: 0.8, h: 1.1, hostile: false, damage: 0, sight: 10, drop: 'metal_plate', dropCount: 3 },
+  /** Hover sentry: zaps enemies from range. */
+  sentry: { health: 25, speed: 4, w: 0.7, h: 1.4, hostile: false, damage: 4, sight: 16, drop: 'energy_cell', dropCount: 2 },
 };
 
 export interface SimPlayer { id: string; x: number; y: number; z: number; alive: boolean; hidden?: boolean }
@@ -110,10 +131,10 @@ export class CreatureSim {
     const kind = PLANETS[this.planet].creature;
     this.spawnT -= dt;
     this.updateProjectiles(dt, alive, attacks);
-    if (this.natural && kind !== 'none' && alive.length && this.spawnT <= 0 && this.list.length < this.max) {
+    if (this.natural && kind !== 'none' && alive.length && this.spawnT <= 0 && this.list.length - this.ownedCount() < this.max) {
       this.spawnT = 3;
       const near = alive[Math.floor(this.rng() * alive.length)];
-      if (kind === 'grazer' && !(isNight && this.rng() < 0.5)) this.trySpawn('grazer', near);
+      if (kind === 'grazer' && !(isNight && this.rng() < 0.5)) this.trySpawn(this.rng() < 0.25 ? 'vulpin' : 'grazer', near);
       else if (!peaceful && (isNight || kind === 'scuttler' && this.rng() < 0.3)) {
         // Night brings a mixed force: flankers, gun drones and the occasional brute.
         const r = this.rng();
@@ -124,6 +145,12 @@ export class CreatureSim {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const c = this.list[i];
       const spec = CREATURE_SPEC[c.kind];
+      if (c.owner) {
+        if (c.health <= 0) { this.list.splice(i, 1); continue; }
+        if (this.world.getBlock(Math.floor(c.body.x), 1, Math.floor(c.body.z)) === -1) continue;
+        this.updateCompanion(c, alive, dt);
+        continue;
+      }
       // Nearest living player.
       let target: SimPlayer | null = null;
       let dist = Infinity;
@@ -334,6 +361,7 @@ export class CreatureSim {
   damageRadius(x: number, y: number, z: number, r: number, dmg: number, knock = 8): { kind: CreatureKind; drop: { item: string; count: number } }[] {
     const kills: { kind: CreatureKind; drop: { item: string; count: number } }[] = [];
     for (const c of [...this.list]) {
+      if (c.owner) continue;
       const d = Math.hypot(c.body.x - x, c.body.y + CREATURE_SPEC[c.kind].h / 2 - y, c.body.z - z);
       if (d > r) continue;
       const falloff = 1 - (d / r) * 0.5;
@@ -344,9 +372,96 @@ export class CreatureSim {
     return kills;
   }
 
+  private ownedCount() {
+    let n = 0;
+    for (const c of this.list) if (c.owner) n++;
+    return n;
+  }
+
+  /** Companions owned by a player. */
+  companionsOf(playerId: string) {
+    return this.list.filter((c) => c.owner === playerId);
+  }
+
+  spawnCompanion(kind: CreatureKind, owner: string, x: number, y: number, z: number, health?: number): CreatureState {
+    const c = this.spawnAt(kind, x, y, z);
+    c.owner = owner;
+    if (health !== undefined) c.health = Math.max(1, Math.min(CREATURE_SPEC[kind].health, health));
+    return c;
+  }
+
+  /**
+   * Feed a wild creature. Returns 'tamed' when it joins the player, 'progress' when it liked the food
+   * but needs more, or null if this creature can't be tamed with that item.
+   */
+  tame(c: CreatureState, playerId: string, item: string): 'tamed' | 'progress' | null {
+    if (c.owner || !TAME_FOOD[c.kind]?.includes(item)) return null;
+    c.tameTries = (c.tameTries ?? 0) + 1;
+    // Each treat has a 1-in-3 chance; the third treat always works so it never feels unfair.
+    if (c.tameTries >= 3 || this.rng() < 1 / 3) {
+      c.owner = playerId;
+      c.ai = 'idle';
+      c.health = CREATURE_SPEC[c.kind].health;
+      return 'tamed';
+    }
+    return 'progress';
+  }
+
+  /** Follow the owner, fight hostiles near them, or (tinker) repair them. */
+  private updateCompanion(c: CreatureState, players: SimPlayer[], dt: number) {
+    const spec = CREATURE_SPEC[c.kind];
+    c.timer -= dt; c.hurtT -= dt; c.attackCd -= dt;
+    const owner = players.find((p) => p.id === c.owner);
+    if (!owner) { this.move(c, 0, dt); return; }
+    const od = Math.hypot(owner.x - c.body.x, owner.z - c.body.z);
+    // Lost behind? Catch up instantly (like a loyal pet should).
+    if (od > 28 || owner.y - c.body.y > 12) {
+      c.body.x = owner.x + 1; c.body.y = owner.y + 0.5; c.body.z = owner.z + 1;
+      c.body.vx = c.body.vy = c.body.vz = 0;
+      return;
+    }
+    if (c.sit) { this.move(c, 0, dt); return; }
+    let speed = 0;
+    if (c.kind === 'tinker') {
+      if (c.timer <= 0 && od < 8) { c.timer = 4; this.events.push({ type: 'heal', owner: owner.id, amount: 1, x: c.body.x, y: c.body.y + 1, z: c.body.z }); }
+    } else {
+      // Nearest hostile within reach of both the owner and the companion.
+      let foe: CreatureState | null = null, fd = Infinity;
+      for (const o of this.list) {
+        if (o.owner || !CREATURE_SPEC[o.kind].hostile) continue;
+        const d = Math.hypot(o.body.x - c.body.x, o.body.z - c.body.z);
+        if (d < fd && d < spec.sight && Math.hypot(o.body.x - owner.x, o.body.z - owner.z) < 18) { fd = d; foe = o; }
+      }
+      if (foe) {
+        c.yaw = Math.atan2(-(foe.body.x - c.body.x), -(foe.body.z - c.body.z));
+        const ranged = c.kind === 'sentry';
+        if (ranged ? fd < 14 : fd < 1.6 + CREATURE_SPEC[foe.kind].w / 2) {
+          if (c.attackCd <= 0) {
+            c.attackCd = ranged ? 1.1 : 0.9;
+            const fh = CREATURE_SPEC[foe.kind].h;
+            if (ranged) this.events.push({ type: 'zap', x: c.body.x, y: c.body.y + 1.1, z: c.body.z, tx: foe.body.x, ty: foe.body.y + fh / 2, tz: foe.body.z, color: 0x7cf0ff });
+            const kind = foe.kind;
+            const drop = this.damage(foe, spec.damage, c.body.x, c.body.z, 4);
+            if (drop) this.events.push({ type: 'companion_kill', owner: owner.id, kind, drop });
+          }
+          if (ranged && fd < 6) speed = -spec.speed * 0.5; // keep a little distance
+        } else speed = spec.speed;
+        this.move(c, speed, dt);
+        return;
+      }
+    }
+    if (od > 3.2) {
+      c.yaw = Math.atan2(-(owner.x - c.body.x), -(owner.z - c.body.z));
+      speed = Math.min(spec.speed * 1.3, 2 + od);
+    } else if (c.timer <= 0) { c.timer = 2 + this.rng() * 3; c.yaw += (this.rng() - 0.5) * 2; }
+    this.move(c, speed, dt);
+    // Sentries hover a little above the ground.
+    if (c.kind === 'sentry' && c.body.onGround) c.body.vy = 3;
+  }
+
   private alertPack(c: CreatureState, playerId: string) {
     for (const o of this.list) {
-      if (o === c || !CREATURE_SPEC[o.kind].hostile || o.ai === 'retreat') continue;
+      if (o === c || o.owner || !CREATURE_SPEC[o.kind].hostile || o.ai === 'retreat') continue;
       if (Math.hypot(o.body.x - c.body.x, o.body.z - c.body.z) < 14) { o.ai = 'chase'; o.target = playerId; o.lastSeen = { x: c.body.x, z: c.body.z }; }
     }
   }
@@ -377,6 +492,7 @@ export class CreatureSim {
   raycast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): { creature: CreatureState; distance: number } | null {
     let best: { creature: CreatureState; distance: number } | null = null;
     for (const c of this.list) {
+      if (c.owner) continue;
       const s = CREATURE_SPEC[c.kind];
       const min = [c.body.x - s.w / 2, c.body.y, c.body.z - s.w / 2];
       const max = [c.body.x + s.w / 2, c.body.y + s.h, c.body.z + s.w / 2];
@@ -412,11 +528,11 @@ export class CreatureSim {
 }
 
 /** Compact network form: [id, kindIndex, x, y, z, yaw, hurt(0/1)] with 2-decimal precision. */
-export const CREATURE_KINDS: CreatureKind[] = ['grazer', 'scuttler', 'stalker', 'warden', 'drone', 'brute'];
+export const CREATURE_KINDS: CreatureKind[] = ['grazer', 'scuttler', 'stalker', 'warden', 'drone', 'brute', 'vulpin', 'rollo', 'tinker', 'sentry'];
 export type CreatureNet = [number, number, number, number, number, number, number];
 export function creatureToNet(c: CreatureState): CreatureNet {
   const r = (n: number) => Math.round(n * 100) / 100;
-  // flags: 1 = hurt, 2 = winding up, 4 = charging, 8 = stunned
-  const flags = (c.hurtT > 0 ? 1 : 0) | (c.ai === 'windup' ? 2 : 0) | (c.ai === 'charge' ? 4 : 0) | (c.ai === 'stunned' ? 8 : 0);
+  // flags: 1 = hurt, 2 = winding up, 4 = charging, 8 = stunned, 16 = companion
+  const flags = (c.hurtT > 0 ? 1 : 0) | (c.ai === 'windup' ? 2 : 0) | (c.ai === 'charge' ? 4 : 0) | (c.ai === 'stunned' ? 8 : 0) | (c.owner ? 16 : 0) | (c.sit ? 32 : 0);
   return [c.id, CREATURE_KINDS.indexOf(c.kind), r(c.body.x), r(c.body.y), r(c.body.z), r(c.yaw), flags];
 }

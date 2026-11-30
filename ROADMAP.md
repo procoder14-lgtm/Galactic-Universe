@@ -18,7 +18,7 @@ single- and multiplayer) · ✅ Creative mode · ⬜ Tool durability · ⬜ Furn
 
 ## Phase 4 — Graphics & atmosphere
 ✅ **Sky + block light, lamp-lit caves** · 🟡 Shadows (High/Ultra) · 🟡 Weather (rain/snow) · 🟡 Animations ·
-🟡 Synthesised SFX · 🟡 Particles · ⬜ PBR textures (optional, High+) · ⬜ Music · ⬜ Water animation · ⬜ WebGPU path
+🟡 Synthesised SFX · 🟡 Particles · ⬜ PBR textures (optional, High+) · ⬜ Music · ✅ Water animation · ⬜ WebGPU path
 
 ## Phase 5 — Galactic exploration
 ✅ 4 planets · ✅ **Starship** (craft/deploy/board/fly/land) · ✅ **Orbit star map & interplanetary jumps** with per-planet
@@ -52,6 +52,12 @@ used by server combat) · ✅ **Squad operations** in multiplayer (one per room,
 ✅ **Gamepad support** (standard mapping; Xbox/PlayStation/MFi) — tested with a simulated controller, **not a physical one** ·
 ⬜ Gamepad navigation inside menus (menus still need touch/mouse except Start/B) · ⬜ Squad versions of Vex's story missions
 
+## Phase 10 — Block-game feel (v0.6)
+✅ Crafting Table with shaped 2×2 / 3×3 grid crafting + recipe book · ✅ Swords, katana, photon sabers, bow & arrows, kunai,
+pulse pistol, scatter cannon, rail sniper with scope · ✅ Pixel-art item sprites and 3D held items · ✅ Apples, meat and steak ·
+✅ Taming (vulpins, grazers) and three original companion droids · ✅ Water, foliage and creature animation ·
+🟡 Companions in multiplayer are not saved · ⬜ Drag-and-drop between inventory slots (tap-to-move works) · ⬜ Pet breeding
+
 ## Phase 8 — Complete experience
 🟡 Security (validation, rate limits, hashed credentials, headers, CORS) · 🟡 Accessibility (ARIA, focus styles, UI scale,
 reduced motion) · 🟡 Mobile (touch, portrait/landscape, presets — **real iPad untested**) · 🟡 PWA (install/offline/update
@@ -62,4 +68,4 @@ tested in emulation only) · 🟡 Error handling · ✅ CI workflow · ⬜ Real 
 2. Deploy (needs your free accounts): GitHub → Neon → Render → Cloudflare Pages.
 3. Missions/NPCs and starships in multiplayer; gamepad menu navigation; real-controller test.
 4. Tool durability, furnace UI, armour; exploration scanner + waypoints.
-5. Music and water animation; optional textures on High/Ultra.
+5. Music; optional higher-resolution textures on High/Ultra.

@@ -11,7 +11,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
             <dt>Space</dt><dd>Jump · swim up · double-tap to fly (creative)</dd>
             <dt>Shift</dt><dd>Sprint (uses stamina) · descend while flying</dd>
             <dt>Left click</dt><dd>Hold to mine · attack creatures</dd>
-            <dt>Right click</dt><dd>Place block · eat · use Fabricator / hoe</dd>
+            <dt>Right click</dt><dd>Place block · eat · open Crafting Table / Fabricator · feed pets · aim sniper scope</dd>
             <dt>Middle click</dt><dd>Pick block (creative)</dd>
             <dt>1–9 / wheel</dt><dd>Select hotbar slot</dd>
             <dt>E</dt><dd>Inventory &amp; crafting</dd>
@@ -52,8 +52,11 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
           </dl>
           <h3>Survival tips</h3>
           <ul>
-            <li>Punch trees for logs → craft planks → a Fabricator.</li>
-            <li>Near a Fabricator you can smelt iron and make advanced gear.</li>
+            <li>Punch trees for logs → planks → a <b>Crafting Table</b> (2×2 of planks). Use it for the 3×3 grid: tools, swords, bow, arrows, kunai, bread.</li>
+            <li>Arrange items in the grid in the recipe's shape — or tap <b>Fill</b> in the recipe book.</li>
+            <li>A <b>Fabricator</b> (cobblestone, planks and coal around a table) smelts iron and builds advanced gear: photon sabers, guns, the rail sniper and droids.</li>
+            <li>Break tall grass for plant fiber (bowstrings). Leaves sometimes drop apples; grazers drop meat — grill it at a Fabricator.</li>
+            <li><b>Companions:</b> feed a vulpin meat or a grazer wheat to tame it. Build Rollo, Tinker or Sentry droids at a Fabricator and use them to deploy. Use/place on a companion to make it stay or follow.</li>
             <li>Till grass with a hoe, plant seeds, harvest wheat, bake bread.</li>
             <li>Scuttlers hunt at night on hostile worlds. Build shelter and Star Lamps.</li>
             <li>Health regenerates while you are well fed.</li>

@@ -2,7 +2,7 @@
  * Procedural sound effects with the Web Audio API — no audio files to download, so the
  * initial load stays tiny. All sounds are original synthesis.
  */
-export type Sfx = 'dig' | 'break' | 'place' | 'step' | 'hurt' | 'eat' | 'click' | 'craft' | 'hit' | 'splash' | 'shoot' | 'quest' | 'engine' | 'boss';
+export type Sfx = 'dig' | 'break' | 'place' | 'step' | 'hurt' | 'eat' | 'click' | 'craft' | 'hit' | 'splash' | 'shoot' | 'quest' | 'engine' | 'boss' | 'saber' | 'slash' | 'bow' | 'throw' | 'snipe' | 'zap' | 'tame' | 'droid' | 'scatter';
 
 export class AudioFx {
   private ctx: AudioContext | null = null;
@@ -79,6 +79,16 @@ export class AudioFx {
       case 'shoot': this.tone(0.14, 1400, 220, 0.18, 'sawtooth'); return this.noise(0.06, 2500, 1, 0.12);
       case 'quest': this.tone(0.15, 523, 523, 0.15, 'triangle'); setTimeout(() => this.tone(0.15, 659, 659, 0.15, 'triangle'), 130); return void setTimeout(() => this.tone(0.3, 784, 784, 0.15, 'triangle'), 260);
       case 'engine': return this.noise(0.25, 120, 0.7, 0.18, 'lowpass');
+      // Original synthesised weapon/companion sounds.
+      case 'saber': this.tone(0.32, 140, 95, 0.22, 'sawtooth'); return this.tone(0.28, 280, 200, 0.1, 'square');
+      case 'slash': return this.noise(0.12, 3200, 2, 0.3, 'highpass');
+      case 'bow': this.tone(0.18, 320, 160, 0.2, 'triangle'); return this.noise(0.08, 1800, 2, 0.12);
+      case 'throw': return this.noise(0.14, 2400, 3, 0.18);
+      case 'snipe': this.tone(0.5, 2200, 90, 0.25, 'sawtooth'); return this.noise(0.35, 600, 0.6, 0.3, 'lowpass');
+      case 'scatter': this.noise(0.3, 400, 0.6, 0.45, 'lowpass'); return this.tone(0.2, 600, 80, 0.2, 'sawtooth');
+      case 'zap': return this.tone(0.1, 1800, 900, 0.1, 'square');
+      case 'tame': this.tone(0.12, 784, 784, 0.15, 'triangle'); return void setTimeout(() => this.tone(0.2, 1047, 1175, 0.15, 'triangle'), 110);
+      case 'droid': for (const [i, f] of [[0, 1200], [1, 1600], [2, 1000], [3, 1800]] as const) setTimeout(() => this.tone(0.06, f, f, 0.12, 'square'), i * 70); return;
       case 'boss':
         // Original ominous sting: low drone + descending minor-third hits.
         this.tone(2.4, 55, 41, 0.35, 'sawtooth');

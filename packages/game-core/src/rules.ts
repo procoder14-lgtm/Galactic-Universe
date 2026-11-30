@@ -31,9 +31,13 @@ function inReach(a: ActorState, x: number, y: number, z: number): boolean {
 
 export function dropsFor(block: number, x: number, y: number, z: number): { item: string; count: number }[] {
   const def = blockDef(block);
+  if (block === Block.TallGrass) return hash3(5, x, y, z) < 0.35 ? [{ item: 'plant_fiber', count: 1 }] : [];
   if (def.drop === null) return [];
   if (block === Block.Grass && hash3(x * 31 + z, x, y, z) < 0.15) return [{ item: 'dirt', count: 1 }, { item: 'seeds', count: 1 }];
-  if (block === Block.Leaves) return hash3(7, x, y, z) < 0.1 ? [{ item: 'stick', count: 1 }] : [];
+  if (block === Block.Leaves) {
+    const r = hash3(7, x, y, z);
+    return r < 0.08 ? [{ item: 'apple', count: 1 }] : r < 0.18 ? [{ item: 'stick', count: 1 }] : [];
+  }
   if (block === Block.SupplyCrate) {
     const r = hash3(11, x, y, z);
     return [{ item: 'energy_cell', count: 2 }, { item: 'plasteel', count: 1 + (r < 0.5 ? 1 : 0) }, ...(r < 0.35 ? [{ item: 'neuro_core', count: 1 }] : []), ...(r < 0.08 ? [{ item: 'rift_shard', count: 1 }] : [])];
@@ -48,7 +52,7 @@ function itemIdForBlock(block: number): string | undefined {
     [Block.Dirt]: 'dirt', [Block.Sand]: 'sand', [Block.Log]: 'log', [Block.Planks]: 'planks',
     [Block.Cobble]: 'cobble', [Block.RedSand]: 'red_sand', [Block.RedRock]: 'red_rock', [Block.Snow]: 'snow',
     [Block.Ice]: 'ice', [Block.Glass]: 'glass', [Block.MetalPlate]: 'metal_plate', [Block.Lamp]: 'lamp',
-    [Block.CraftingTable]: 'crafting_table', [Block.Basalt]: 'basalt', [Block.Stone]: 'stone', [Block.Grass]: 'grass',
+    [Block.CraftingTable]: 'crafting_table', [Block.Workbench]: 'workbench', [Block.Basalt]: 'basalt', [Block.Stone]: 'stone', [Block.Grass]: 'grass',
     [Block.Leaves]: 'leaves',
   };
   return map[block];

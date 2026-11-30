@@ -2,13 +2,14 @@ import { useState } from 'react';
 import {
   ABILITIES, MAX_WEAPON_LEVEL, SUITS, SUIT_LIST, suitLook, weaponUpgradeCost, type SuitId,
 } from '@galactic/game-core';
-import { itemDef } from '@galactic/shared';
+import { ITEMS, itemDef } from '@galactic/shared';
+import { ItemIcon } from './ItemIcon';
 import type { Game, Hud } from '../game/Game';
 
 const PALETTE = [0xd8dde8, 0x2a2f45, 0x6a7080, 0xeef2f8, 0x1e3a5f, 0x5c1f2a, 0x2f5a3a, 0x3a2a4a, 0xc8693a, 0x101218];
 const ACCENTS = [0xff7a3a, 0x9a7cff, 0xffc040, 0x40e0a0, 0x58e0ff, 0xff4a6a, 0xb0ff4a, 0xffffff];
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
-const WEAPONS = ['energy_blade', 'blaster', 'arc_rifle'];
+const WEAPONS = Object.values(ITEMS).filter((d) => d.kind === 'weapon' && d.ammo !== d.id).map((d) => d.id);
 
 /** Suit Bay: choose/unlock exosuits, customise their look, rank up abilities and upgrade weapons. */
 export function SuitBay({ game, hud, onClose }: { game: Game; hud: Hud; onClose: () => void }) {
@@ -99,6 +100,7 @@ export function SuitBay({ game, hud, onClose }: { game: Game; hud: Hud; onClose:
               const def = itemDef(w)!;
               return (
                 <li key={w} className="ok">
+                  <ItemIcon item={w} />
                   <div className="r-text">
                     <b>{def.name} · Mk {lvl + 1}</b>
                     <small>Damage {Math.round((def.damage ?? 0) * (1 + 0.15 * lvl) * 10) / 10}{def.ammo ? ` · uses ${itemDef(def.ammo)?.name}s` : ' · melee'}{lvl < MAX_WEAPON_LEVEL ? ` · next: ${c.credits}◈, ${c.plasteel} Plasteel${c.rift_shard ? ', 1 Rift Shard' : ''}` : ' · fully upgraded'}</small>

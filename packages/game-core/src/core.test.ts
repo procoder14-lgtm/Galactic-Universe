@@ -182,3 +182,70 @@ describe('save migration', () => {
     expect(() => migrateSave('nope')).toThrow(SaveError);
   });
 });
+
+describe('v0.6: shaped crafting, taming, companions, pellets', async () => {
+  const { RECIPES, matchGrid, Block: B } = await import('@galactic/shared');
+  const { CreatureSim, pelletDirs, canCraft, Inventory: Inv, World: W } = await import('./index.js');
+
+  it('derives recipe inputs from patterns and matches the grid (including mirrored shapes)', () => {
+    const pick = RECIPES.find((r) => r.id === 'stone_pick')!;
+    expect(pick.inputs).toEqual({ cobble: 3, stick: 2 });
+    expect(pick.bench).toBe(true);
+    const grid = [['cobble', 'cobble', 'cobble'], [null, 'stick', null], [null, 'stick', null]];
+    expect(matchGrid(grid)?.id).toBe('stone_pick');
+    // Shifted inside the grid still matches.
+    expect(matchGrid([[null, 'log', null], [null, null, null], [null, null, null]])?.id).toBe('planks');
+    // Katana mirrored.
+    expect(matchGrid([['iron_ingot', null, null], [null, 'iron_ingot', null], [null, null, 'stick']])?.id).toBe('katana');
+    expect(matchGrid([['dirt']])).toBeNull();
+  });
+
+  it('every shaped recipe pattern is consistent and unambiguous', () => {
+    for (const r of RECIPES) {
+      if (!r.pattern) continue;
+      for (const row of r.pattern) for (const ch of row) if (ch !== ' ') expect(r.key![ch], `${r.id} key ${ch}`).toBeTruthy();
+      const grid = [0, 1, 2].map((y) => [0, 1, 2].map((x) => { const ch = r.pattern![y]?.[x]; return ch && ch !== ' ' ? r.key![ch] : null; }));
+      expect(matchGrid(grid)?.id, r.id).toBe(r.id);
+    }
+  });
+
+  it('crafting tables gate 3×3 recipes; a fabricator counts as a table', () => {
+    const inv = new Inv(36);
+    inv.add('cobble', 3); inv.add('stick', 2);
+    const pick = RECIPES.find((r) => r.id === 'stone_pick')!;
+    expect(canCraft(inv, pick, { station: false, bench: false })).toBe(false);
+    expect(canCraft(inv, pick, { station: false, bench: true })).toBe(true);
+    expect(canCraft(inv, pick, true)).toBe(true);
+  });
+
+  it('pellet spread is deterministic and normalised', () => {
+    const a = pelletDirs({ x: 0, y: 0, z: -2 }, 6);
+    expect(a).toHaveLength(6);
+    expect(a[0]).toEqual({ x: 0, y: 0, z: -1 });
+    for (const d of a) expect(Math.hypot(d.x, d.y, d.z)).toBeCloseTo(1, 6);
+    expect(pelletDirs({ x: 0, y: 0, z: -2 }, 6)).toEqual(a);
+  });
+
+  it('taming: the third treat always works, companions follow and are never shot', () => {
+    const world = new W(1, 'verdania');
+    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) world.ensureChunk(x, z);
+    const sim = new CreatureSim(world, 'verdania', 0, () => 0.99);
+    const y = world.surfaceY(4, 4);
+    const v = sim.spawnAt('vulpin', 4.5, y + 0.05, 4.5);
+    expect(sim.tame(v, 'me', 'wheat')).toBeNull();
+    expect(sim.tame(v, 'me', 'raw_meat')).toBe('progress');
+    expect(sim.tame(v, 'me', 'raw_meat')).toBe('progress');
+    expect(sim.tame(v, 'me', 'raw_meat')).toBe('tamed');
+    expect(v.owner).toBe('me');
+    expect(sim.raycast(4.5, y + 0.4, 0, 0, 0, 1, 20)).toBeNull();
+    // Far away owner: the companion catches up.
+    sim.update(0.1, [{ id: 'me', x: 40, y: y + 1, z: 4, alive: true }], false, true);
+    expect(Math.hypot(v.body.x - 40, v.body.z - 4)).toBeLessThan(3);
+    // A droid repairs its owner.
+    const t = sim.spawnCompanion('tinker', 'me', 40, y + 1, 5);
+    t.timer = 0;
+    sim.update(0.1, [{ id: 'me', x: 40, y: y + 1, z: 4, alive: true }], false, true);
+    expect(sim.events.some((e) => e.type === 'heal')).toBe(true);
+    expect(B.Workbench).toBe(41);
+  });
+});

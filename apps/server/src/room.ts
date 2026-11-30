@@ -5,7 +5,7 @@ import {
 import { Block, RECIPES, itemDef } from '@galactic/shared';
 import {
   CreatureSim, Inventory, MELEE_RANGE, World, chunkKey, craft, creatureToNet, eat as eatFood, growCrops, isRanged,
-  meleeCooldown, meleeDamage, raycastVoxels, tickVitals, tryBreak, tryPlace, worldToChunk, type ActorState,
+  meleeCooldown, meleeDamage, pelletDirs, raycastVoxels, DROID_KINDS, tickVitals, tryBreak, tryPlace, worldToChunk, type ActorState,
   ABILITIES, SUITS, absorbDamage, castAbility, damageMultiplier, newCombatState, tickCombat, type CombatState, type SuitId,
   XP_REWARDS, addXp, newProgression, rankUpAbility, rareDrop, upgradeWeapon, weaponBonus, type AbilityId,
 } from '@galactic/game-core';
@@ -182,6 +182,10 @@ export class Room {
     const p = this.players.get(id);
     if (!p) return;
     for (const t of [...this.trades.values()]) if (t.from === id || t.to === id) this.trades.delete(t.id);
+    // Droids pack themselves back into the owner's inventory; pets go back to the wild.
+    for (const c of this.creatures.companionsOf(id)) {
+      if (DROID_KINDS.includes(c.kind)) { p.inventory.add(`droid_${c.kind}`, 1); c.health = 0; } else { c.owner = undefined; c.sit = false; }
+    }
     if (p.accountId) { this.leftRecords.push([p.accountId, this.record(p)]); this.leftProfiles.push([p.accountId, structuredClone(p.profile)]); }
     else this.savedInventories[p.name] = p.inventory.snapshot();
     this.profileDirty.delete(id);
@@ -216,7 +220,7 @@ export class Room {
         return this.sendProgress(p);
       }
       case 'upgrade_weapon': {
-        if (!['energy_blade', 'blaster', 'arc_rifle'].includes(msg.item)) return;
+        if (itemDef(msg.item)?.kind !== 'weapon') return;
         const err = upgradeWeapon(p.profile.progression, msg.item, p.inventory, p.profile);
         if (err) p.conn.send({ t: 'chat', from: 'server', text: err });
         else { this.profileDirty.add(p.id); p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() }); }
@@ -237,7 +241,7 @@ export class Room {
       }
       case 'craft': {
         const r = RECIPES.find((x) => x.id === msg.recipe);
-        if (!r || !craft(p.inventory, r, this.nearStation(p))) p.conn.send({ t: 'reject', seq: msg.seq, reason: 'cannot craft' });
+        if (!r || !craft(p.inventory, r, { station: this.nearStation(p), bench: this.nearStation(p, Block.Workbench) })) p.conn.send({ t: 'reject', seq: msg.seq, reason: 'cannot craft' });
         p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
         return;
       }
@@ -245,6 +249,35 @@ export class Room {
         const s = p.inventory.slots[msg.slot];
         if (s && itemDef(s.item)?.food && eatFood(p.vitals, s.item)) { p.inventory.removeFromSlot(msg.slot, 1); this.sendVitals(p); }
         p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
+        return;
+      }
+      case 'tame': {
+        const c = this.creatures.get(Number(msg.creature));
+        const s = p.inventory.slots[msg.slot];
+        if (!c || !s) return;
+        if (Math.hypot(c.body.x - p.pos.x, c.body.y - p.pos.y, c.body.z - p.pos.z) > MELEE_RANGE + 2) return;
+        const r = this.creatures.tame(c, p.id, s.item);
+        if (!r) return;
+        p.inventory.removeFromSlot(msg.slot, 1);
+        p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
+        p.conn.send({ t: 'chat', from: 'server', text: r === 'tamed' ? `The ${c.kind} is now your companion!` : `The ${c.kind} likes that… keep trying` });
+        return;
+      }
+      case 'droid': {
+        const s = p.inventory.slots[msg.slot];
+        const d = s && itemDef(s.item);
+        if (!d?.droid) return;
+        if (this.creatures.companionsOf(p.id).length >= 4) { p.conn.send({ t: 'chat', from: 'server', text: 'You can have up to 4 companions' }); return; }
+        p.inventory.removeFromSlot(msg.slot, 1);
+        this.creatures.spawnCompanion(d.droid, p.id, p.pos.x + 1, p.pos.y + 0.5, p.pos.z + 1);
+        p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
+        return;
+      }
+      case 'companions': {
+        for (const c of this.creatures.companionsOf(p.id)) {
+          if (msg.cmd === 'sit') c.sit = true;
+          else if (msg.cmd === 'follow') c.sit = false;
+        }
         return;
       }
       case 'chat': {
@@ -493,16 +526,17 @@ export class Room {
     const dir = m.dir;
     const len = dir && Math.hypot(dir.x, dir.y, dir.z);
     if (!len || !Number.isFinite(len)) return;
-    if (!p.inventory.remove(def.ammo, 1)) { p.conn.send({ t: 'reject', seq: m.seq, reason: 'no energy cells' }); return; }
+    if (!p.inventory.remove(def.ammo, 1)) { p.conn.send({ t: 'reject', seq: m.seq, reason: `no ${itemDef(def.ammo)?.name ?? 'ammo'}` }); return; }
     p.lastAttackAt = t;
     const eye = { x: p.pos.x, y: p.pos.y + PLAYER.eyeHeight, z: p.pos.z };
-    const nd = { x: dir.x / len, y: dir.y / len, z: dir.z / len };
     const range = def.range ?? 24;
-    const wall = raycastVoxels(eye.x, eye.y, eye.z, nd.x, nd.y, nd.z, range, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== 5);
-    const maxD = wall ? wall.distance : range;
-    const hit = this.creatures.raycast(eye.x, eye.y, eye.z, nd.x, nd.y, nd.z, maxD);
-    this.broadcast({ t: 'shot', from: p.id, origin: eye, dir: nd, dist: hit ? hit.distance : maxD });
-    if (hit) this.applyHit(p, hit.creature, (def.damage ?? 6) * damageMultiplier(p.combat, false) * weaponBonus(p.profile.progression, m.item));
+    for (const nd of pelletDirs(dir, def.pellets ?? 1)) {
+      const wall = raycastVoxels(eye.x, eye.y, eye.z, nd.x, nd.y, nd.z, range, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== 5);
+      const maxD = wall ? wall.distance : range;
+      const hit = this.creatures.raycast(eye.x, eye.y, eye.z, nd.x, nd.y, nd.z, maxD);
+      this.broadcast({ t: 'shot', from: p.id, origin: eye, dir: nd, dist: hit ? hit.distance : maxD, item: m.item });
+      if (hit && hit.creature.health > 0) this.applyHit(p, hit.creature, (def.damage ?? 6) * damageMultiplier(p.combat, false) * weaponBonus(p.profile.progression, m.item));
+    }
     p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
   }
 
@@ -524,11 +558,11 @@ export class Room {
     p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
   }
 
-  private nearStation(p: ServerPlayer): boolean {
+  private nearStation(p: ServerPlayer, block: Block = Block.CraftingTable): boolean {
     const bx = Math.floor(p.pos.x), by = Math.floor(p.pos.y), bz = Math.floor(p.pos.z);
     for (let y = by - 2; y <= by + 3; y++)
       for (let z = bz - 4; z <= bz + 4; z++)
-        for (let x = bx - 4; x <= bx + 4; x++) if (this.world.getBlock(x, y, z) === Block.CraftingTable) return true;
+        for (let x = bx - 4; x <= bx + 4; x++) if (this.world.getBlock(x, y, z) === block) return true;
     return false;
   }
 
@@ -578,6 +612,16 @@ export class Room {
       this.sendExo(p);
       if (p.vitals.health <= 0) { p.dead = true; this.broadcast({ t: 'chat', from: 'server', text: `${p.name} was knocked out` }); }
       this.sendVitals(p);
+    }
+    for (const e of this.creatures.events) {
+      if (e.type === 'zap') this.broadcast({ t: 'zap', from: { x: e.x, y: e.y, z: e.z }, to: { x: e.tx, y: e.ty, z: e.tz }, color: e.color });
+      else if (e.type === 'heal') {
+        const p = this.players.get(e.owner);
+        if (p && !p.dead && p.vitals.health < 20) { p.vitals.health = Math.min(20, p.vitals.health + e.amount); this.sendVitals(p); this.broadcast({ t: 'heal_fx', pos: { x: e.x, y: e.y, z: e.z } }); }
+      } else if (e.type === 'companion_kill') {
+        const p = this.players.get(e.owner);
+        if (p) { this.reward(p, e.kind); p.inventory.add(e.drop.item, e.drop.count); p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() }); }
+      }
     }
     this.ops.tick(dt);
     this.creatureT += dt;
@@ -658,7 +702,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   try {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return null;
-    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'attack', 'shoot', 'respawn', 'trade_offer', 'trade_respond', 'loadout', 'ability', 'rank_ability', 'upgrade_weapon', 'op_start', 'op_abandon', 'op_interact'].includes(m.t)) return null;
+    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat', 'attack', 'shoot', 'respawn', 'trade_offer', 'trade_respond', 'tame', 'droid', 'companions', 'loadout', 'ability', 'rank_ability', 'upgrade_weapon', 'op_start', 'op_abandon', 'op_interact'].includes(m.t)) return null;
     return m as ClientMessage;
   } catch {
     return null;

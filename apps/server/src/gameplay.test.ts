@@ -65,7 +65,7 @@ describe('creatures and combat (server-authoritative)', () => {
     near.body.x = p.pos.x + 1.5; near.body.z = p.pos.z; near.body.y = p.pos.y;
     room.handle(p.id, { t: 'attack', creature: near.id, item: 'energy_blade', seq: 4 });
     expect(room.creatures.get(near.id)).toBeUndefined();
-    expect(p.inventory.count('ration')).toBe(1);
+    expect(p.inventory.count('raw_meat')).toBe(2);
   });
 
   it('cannot attack with a weapon the player does not own', () => {
@@ -89,7 +89,7 @@ describe('creatures and combat (server-authoritative)', () => {
     room.handle(p.id, { t: 'shoot', dir: { x: 0, y: 0, z: 1 }, item: 'blaster', seq: 2 });
     advance(1000);
     room.handle(p.id, { t: 'shoot', dir: { x: 0, y: 0, z: 1 }, item: 'blaster', seq: 3 });
-    expect(c.sent.some((m) => m.t === 'reject' && m.reason === 'no energy cells')).toBe(true);
+    expect(c.sent.some((m) => m.t === 'reject' && m.reason === 'no Energy Cell')).toBe(true);
   });
 
   it('hostile creatures damage players; death blocks actions until respawn', () => {
@@ -256,5 +256,46 @@ describe('account progression in multiplayer', () => {
     // Profiles are included in the write-through flush.
     const d = room.takeDirty();
     expect(d.profiles.some(([id]) => id === '42')).toBe(true);
+  });
+});
+
+describe('v0.6 multiplayer: new weapons, taming, droids, crafting table', () => {
+  it('scatter cannon fires 6 pellets; kunai use themselves as ammo', () => {
+    const { room, c, p, advance } = setup();
+    p.inventory.add('scatter_gun', 1); p.inventory.add('energy_cell', 1); p.inventory.add('kunai', 2);
+    advance(2000);
+    room.handle(p.id, { t: 'shoot', dir: { x: 0, y: 0, z: -1 }, item: 'scatter_gun', seq: 1 });
+    expect(c.sent.filter((m) => m.t === 'shot' && m.item === 'scatter_gun')).toHaveLength(6);
+    advance(2000);
+    room.handle(p.id, { t: 'shoot', dir: { x: 0, y: 0, z: -1 }, item: 'kunai', seq: 2 });
+    expect(p.inventory.count('kunai')).toBe(1);
+  });
+
+  it('deploy a droid, tame a vulpin, and droids return to the inventory on leave', () => {
+    const { room, p } = setup();
+    p.inventory.add('droid_tinker', 1); p.inventory.add('raw_meat', 3);
+    const slotOf = (item: string) => p.inventory.slots.findIndex((s) => s?.item === item);
+    room.handle(p.id, { t: 'droid', slot: slotOf('droid_tinker') });
+    expect(room.creatures.companionsOf(p.id).map((c) => c.kind)).toEqual(['tinker']);
+    const v = room.creatures.spawnAt('vulpin', p.pos.x + 1, p.pos.y, p.pos.z);
+    for (let i = 0; i < 3 && !v.owner; i++) room.handle(p.id, { t: 'tame', creature: v.id, slot: slotOf('raw_meat') });
+    expect(v.owner).toBe(p.id);
+    room.leave(p.id);
+    expect(v.owner).toBeUndefined();
+  });
+
+  it('3×3 recipes need a crafting table nearby', () => {
+    const { room, p } = setup();
+    // Away from the spawn outpost (which has a Fabricator).
+    p.pos = { x: 400.5, y: 60, z: 400.5 };
+    room.world.ensureChunk(25, 25);
+    p.pos.y = room.world.surfaceY(400, 400) + 0.05;
+    p.inventory.add('cobble', 3); p.inventory.add('stick', 2);
+    const start = p.inventory.count('stone_pick'); // starter kit has one
+    room.handle(p.id, { t: 'craft', recipe: 'stone_pick', seq: 1 });
+    expect(p.inventory.count('stone_pick')).toBe(start);
+    room.world.setBlock(Math.floor(p.pos.x) + 2, Math.floor(p.pos.y), Math.floor(p.pos.z), Block.Workbench);
+    room.handle(p.id, { t: 'craft', recipe: 'stone_pick', seq: 2 });
+    expect(p.inventory.count('stone_pick')).toBe(start + 1);
   });
 });

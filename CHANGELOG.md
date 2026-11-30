@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.0 — 2026-11-30 — Crafting table, new weapons, companions, animation
+- **Crafting Table + shaped crafting:** a 2×2 grid in your inventory and a 3×3 grid at a Crafting Table or Fabricator.
+  Arrange items in a recipe's shape (mirrored shapes work too), or tap **Fill** in the recipe book (tabs: All, Can craft,
+  Weapons, Food, Droids). The server checks table and Fabricator distance in multiplayer.
+- **Weapons:** wooden, stone and iron swords, a katana, three Photon Sabers (azure, crimson and violet; they hum when swung),
+  a bow with arrows, throwing kunai, a Pulse Pistol, a Scatter Cannon (6 pellets) and a Rail Sniper with a 4× scope
+  (use/place to aim). They have their own 3D models, swing, recoil and draw animations, flying arrow and kunai visuals,
+  original synthesised sounds and Suit Bay upgrades. They work in single-player and multiplayer.
+- **Companions:** tame **vulpins** (a new fox-like critter) with meat, or grazers with wheat. The third treat always works.
+  Build three original droids at a Fabricator: **Rollo** (a rolling scout that rams enemies), **Tinker** (repairs your health)
+  and **Sentry** (a hovering guard that zaps enemies). Companions follow you, fight hostiles, catch up if you get far away,
+  and stay or follow when you use/place on them. You can have up to 4, and they're saved with single-player worlds.
+  Multiplayer works too, but there they aren't saved: when you leave, droids go back into your inventory and pets go back to the wild.
+- **Food:** apples (from leaves), raw meat (from grazers and vulpins) and Grilled Steak (cooked at a Fabricator).
+- **Item art:** every non-block item has a 16×16 pixel-art sprite with an outline, used for icons and as a 3D held item.
+  The new Star Crystal is a faceted cluster.
+- **Textures:** clumpy noise-based terrain instead of speckle, cracked stone, bevelled cobblestone, bark ridges, leaves with
+  see-through gaps, plank grain and nails, ore clumps with rims and highlights, grass fringe with a shadow line, rippled sand.
+- **Animation:** scrolling, rippling water with a swell and moving glints; grass, flowers, crops and leaves sway in gusty
+  wind; glowing blocks pulse; creatures walk with stride, bob, breathe, look around and wag tails (faster when tamed);
+  held items bob, raise when switched, and animate per weapon style.
+
 ## 0.5.0 — 2026-11-30 — Visual overhaul
 - **Pixel-art block textures:** 46 original 16×16 textures (grass with dirt sides, bark & log rings, planks, cobble, ores,
   sand, water, glass, sci-fi panels, glowcaps, ember crystals…) drawn procedurally at start-up into one GPU texture array

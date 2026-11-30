@@ -1,6 +1,9 @@
 import { Block } from './blocks.js';
 
-export type ItemKind = 'block' | 'material' | 'tool' | 'food' | 'seed' | 'weapon' | 'vehicle';
+export type ItemKind = 'block' | 'material' | 'tool' | 'food' | 'seed' | 'weapon' | 'vehicle' | 'companion';
+
+/** How a weapon is held and animated (also picks its first-person model). */
+export type WeaponStyle = 'saber' | 'katana' | 'sword' | 'blade' | 'bow' | 'kunai' | 'sniper' | 'pistol' | 'rifle' | 'scatter' | 'blaster';
 
 export interface ItemDef {
   id: string;
@@ -21,11 +24,29 @@ export interface ItemDef {
   ammo?: string;
   /** Seconds between uses. */
   cooldown?: number;
+  style?: WeaponStyle;
+  /** Blade / bolt colour for glowing weapons. */
+  glow?: number;
+  /** Ranged: number of pellets per shot (spread). */
+  pellets?: number;
+  /** Ranged: zoom factor when aiming down the scope. */
+  scope?: number;
+  /** Ranged: visible projectile (arrow / kunai) rather than an instant bolt. */
+  projectile?: boolean;
+  /** Companion items: the droid deployed. */
+  droid?: 'rollo' | 'tinker' | 'sentry';
+  /** Flavour text shown in the inventory. */
+  info?: string;
 }
 
 const blockItem = (id: string, name: string, places: Block, color: number): ItemDef => ({
   id, name, kind: 'block', places, stack: 64, color,
 });
+const mat = (id: string, name: string, color: number, info?: string): ItemDef => ({ id, name, kind: 'material', stack: 64, color, info });
+const melee = (id: string, name: string, style: WeaponStyle, color: number, damage: number, cooldown: number, extra: Partial<ItemDef> = {}): ItemDef =>
+  ({ id, name, kind: 'weapon', stack: 1, color, damage, range: 3.5, cooldown, style, ...extra });
+const gun = (id: string, name: string, style: WeaponStyle, color: number, damage: number, range: number, cooldown: number, ammo: string, extra: Partial<ItemDef> = {}): ItemDef =>
+  ({ id, name, kind: 'weapon', stack: 1, color, damage, range, cooldown, ammo, style, ...extra });
 
 export const ITEMS: Record<string, ItemDef> = {
   grass: blockItem('grass', 'Grass Block', Block.Grass, 0x5fa83a),
@@ -43,31 +64,55 @@ export const ITEMS: Record<string, ItemDef> = {
   glass: blockItem('glass', 'Glass', Block.Glass, 0xcfeefa),
   metal_plate: blockItem('metal_plate', 'Metal Plate', Block.MetalPlate, 0xb9c2cc),
   lamp: blockItem('lamp', 'Star Lamp', Block.Lamp, 0xfff1b0),
+  workbench: blockItem('workbench', 'Crafting Table', Block.Workbench, 0xb08050),
   crafting_table: blockItem('crafting_table', 'Fabricator', Block.CraftingTable, 0x5c7a8a),
   basalt: blockItem('basalt', 'Basalt', Block.Basalt, 0x3c3a40),
-  coal: { id: 'coal', name: 'Coal', kind: 'material', stack: 64, color: 0x2a2a2a },
-  iron_ore: { id: 'iron_ore', name: 'Iron Ore', kind: 'material', stack: 64, color: 0xb08d72 },
-  iron_ingot: { id: 'iron_ingot', name: 'Iron Ingot', kind: 'material', stack: 64, color: 0xd8d8d8 },
-  star_crystal: { id: 'star_crystal', name: 'Star Crystal', kind: 'material', stack: 64, color: 0x58e0ff },
-  stick: { id: 'stick', name: 'Stick', kind: 'material', stack: 64, color: 0x8a6a42 },
-  wheat: { id: 'wheat', name: 'Wheat', kind: 'material', stack: 64, color: 0xd8c050 },
+  coal: mat('coal', 'Coal', 0x2a2a2a),
+  iron_ore: mat('iron_ore', 'Iron Ore', 0xb08d72),
+  iron_ingot: mat('iron_ingot', 'Iron Ingot', 0xd8d8d8),
+  star_crystal: mat('star_crystal', 'Star Crystal', 0x58e0ff, 'Glowing cyan crystal. Powers lamps, cells and azure sabers.'),
+  stick: mat('stick', 'Stick', 0x8a6a42),
+  plant_fiber: mat('plant_fiber', 'Plant Fiber', 0x9ac860, 'Twisted from tall grass. Bowstrings and fletching.'),
+  arrow: mat('arrow', 'Arrow', 0xc8b090),
+  wheat: mat('wheat', 'Wheat', 0xd8c050, 'Bake it, or feed it to a grazer to tame one.'),
   seeds: { id: 'seeds', name: 'Seeds', kind: 'seed', stack: 64, color: 0x7aa040, places: Block.WheatSprout },
+  apple: { id: 'apple', name: 'Apple', kind: 'food', stack: 16, color: 0xe03a30, food: 4 },
+  raw_meat: { id: 'raw_meat', name: 'Raw Meat', kind: 'food', stack: 16, color: 0xe07070, food: 2, info: 'Cook it at a Fabricator — or win over a vulpin.' },
+  cooked_meat: { id: 'cooked_meat', name: 'Grilled Steak', kind: 'food', stack: 16, color: 0x9a5a30, food: 8 },
   bread: { id: 'bread', name: 'Bread', kind: 'food', stack: 16, color: 0xc89048, food: 6 },
   ration: { id: 'ration', name: 'Space Ration', kind: 'food', stack: 16, color: 0x80a0c0, food: 10 },
   stone_pick: { id: 'stone_pick', name: 'Stone Pickaxe', kind: 'tool', stack: 1, color: 0x8a8d91, mineSpeed: 2.5, tier: 1 },
   iron_pick: { id: 'iron_pick', name: 'Iron Pickaxe', kind: 'tool', stack: 1, color: 0xd8d8d8, mineSpeed: 4.5, tier: 2 },
   crystal_drill: { id: 'crystal_drill', name: 'Crystal Drill', kind: 'tool', stack: 1, color: 0x58e0ff, mineSpeed: 8, tier: 3 },
-  plasteel: { id: 'plasteel', name: 'Plasteel', kind: 'material', stack: 64, color: 0x8a93a8 },
-  neuro_core: { id: 'neuro_core', name: 'Neuro Core', kind: 'material', stack: 64, color: 0xff5ab0 },
-  rift_shard: { id: 'rift_shard', name: 'Rift Shard', kind: 'material', stack: 64, color: 0xff6a3a },
+  plasteel: mat('plasteel', 'Plasteel', 0x8a93a8),
+  neuro_core: mat('neuro_core', 'Neuro Core', 0xff5ab0, 'A thinking crystal. The brain of every droid — and violet sabers.'),
+  rift_shard: mat('rift_shard', 'Rift Shard', 0xff6a3a, 'Unstable ember crystal. Crimson sabers burn with it.'),
   dark_alloy: blockItem('dark_alloy', 'Dark Alloy', Block.DarkAlloy, 0x2a2d38),
   lab_tile: blockItem('lab_tile', 'Lab Tile', Block.LabTile, 0xe8eef6),
-  energy_cell: { id: 'energy_cell', name: 'Energy Cell', kind: 'material', stack: 64, color: 0x7cf0a0 },
-  energy_blade: { id: 'energy_blade', name: 'Energy Blade', kind: 'weapon', stack: 1, color: 0x9a7cff, damage: 7, range: 3.5, cooldown: 0.4 },
-  arc_rifle: { id: 'arc_rifle', name: 'Arc Rifle', kind: 'weapon', stack: 1, color: 0x58e0ff, damage: 3, range: 30, ammo: 'energy_cell', cooldown: 0.12 },
-  blaster: { id: 'blaster', name: 'Plasma Blaster', kind: 'weapon', stack: 1, color: 0xff7a4a, damage: 6, range: 24, ammo: 'energy_cell', cooldown: 0.35 },
+  energy_cell: mat('energy_cell', 'Energy Cell', 0x7cf0a0),
+  // ── Melee ──
+  wood_sword: melee('wood_sword', 'Wooden Sword', 'sword', 0xc49a5c, 4, 0.45),
+  stone_sword: melee('stone_sword', 'Stone Sword', 'sword', 0x8a8d91, 5, 0.45),
+  iron_sword: melee('iron_sword', 'Iron Sword', 'sword', 0xe0e4ea, 6, 0.42),
+  katana: melee('katana', 'Katana', 'katana', 0xdfe8f0, 8, 0.3, { range: 3.8, info: 'Fast, sharp, curved. Quick slashes.' }),
+  energy_blade: melee('energy_blade', 'Energy Blade', 'blade', 0x9a7cff, 7, 0.4, { glow: 0xb89cff }),
+  photon_saber: melee('photon_saber', 'Photon Saber (Azure)', 'saber', 0x58c8ff, 10, 0.32, { glow: 0x58c8ff, range: 4, info: 'A humming blade of light focused through a star crystal.' }),
+  photon_saber_crimson: melee('photon_saber_crimson', 'Photon Saber (Crimson)', 'saber', 0xff3a3a, 11, 0.34, { glow: 0xff3a3a, range: 4 }),
+  photon_saber_violet: melee('photon_saber_violet', 'Photon Saber (Violet)', 'saber', 0xc05aff, 10, 0.28, { glow: 0xc05aff, range: 4 }),
+  // ── Ranged ──
+  bow: gun('bow', 'Bow', 'bow', 0x9a6a3a, 7, 40, 0.7, 'arrow', { projectile: true, info: 'Uses arrows. Silent and long-ranged.' }),
+  kunai: gun('kunai', 'Kunai', 'kunai', 0x8a93a8, 6, 22, 0.25, 'kunai', { projectile: true, info: 'Throwing knives — each throw uses one.' }),
+  pulse_pistol: gun('pulse_pistol', 'Pulse Pistol', 'pistol', 0x6ad0ff, 4, 20, 0.2, 'energy_cell', { glow: 0x6ad0ff }),
+  blaster: gun('blaster', 'Plasma Blaster', 'blaster', 0xff7a4a, 6, 24, 0.35, 'energy_cell', { glow: 0xff9a5a }),
+  arc_rifle: gun('arc_rifle', 'Arc Rifle', 'rifle', 0x58e0ff, 3, 30, 0.12, 'energy_cell', { glow: 0x58e0ff }),
+  scatter_gun: gun('scatter_gun', 'Scatter Cannon', 'scatter', 0xffc04a, 3, 14, 0.85, 'energy_cell', { pellets: 6, glow: 0xffc04a, info: 'Six bolts per shot. Devastating up close.' }),
+  rail_sniper: gun('rail_sniper', 'Rail Sniper', 'sniper', 0x9aff6a, 22, 90, 1.4, 'energy_cell', { scope: 4, glow: 0x9aff6a, info: 'Use/place (right-click) to aim down the scope.' }),
   starship: { id: 'starship', name: 'Starship', kind: 'vehicle', stack: 1, color: 0xdfe6f0 },
   hoe: { id: 'hoe', name: 'Hoe', kind: 'tool', stack: 1, color: 0xb88e52, mineSpeed: 1 },
+  // ── Companions ──
+  droid_rollo: { id: 'droid_rollo', name: 'Rollo Droid', kind: 'companion', stack: 1, color: 0x3ab0a0, droid: 'rollo', info: 'A zippy rolling scout that rams your enemies.' },
+  droid_tinker: { id: 'droid_tinker', name: 'Tinker Droid', kind: 'companion', stack: 1, color: 0xe8b040, droid: 'tinker', info: 'A chunky repair droid on treads. Slowly mends your health.' },
+  droid_sentry: { id: 'droid_sentry', name: 'Sentry Droid', kind: 'companion', stack: 1, color: 0x7a8aff, droid: 'sentry', info: 'A hovering guard that zaps enemies from range.' },
 };
 
 export function itemDef(id: string): ItemDef | undefined {
@@ -82,29 +127,101 @@ export function itemForBlock(block: Block): string | undefined {
 export interface Recipe {
   id: string;
   output: { item: string; count: number };
+  /** Total inputs (derived from `pattern` when one is given). */
   inputs: Record<string, number>;
+  /** Shaped recipe for the crafting grid: rows of key letters, space = empty cell. */
+  pattern?: string[];
+  key?: Record<string, string>;
   /** Requires standing near a Fabricator block. */
   station?: boolean;
+  /** Needs the 3×3 grid of a Crafting Table (a Fabricator works too). */
+  bench?: boolean;
 }
 
-export const RECIPES: Recipe[] = [
-  { id: 'planks', output: { item: 'planks', count: 4 }, inputs: { log: 1 } },
-  { id: 'stick', output: { item: 'stick', count: 4 }, inputs: { planks: 2 } },
-  { id: 'crafting_table', output: { item: 'crafting_table', count: 1 }, inputs: { planks: 4 } },
-  { id: 'stone_pick', output: { item: 'stone_pick', count: 1 }, inputs: { cobble: 3, stick: 2 } },
-  { id: 'hoe', output: { item: 'hoe', count: 1 }, inputs: { planks: 2, stick: 2 } },
-  { id: 'iron_ingot', output: { item: 'iron_ingot', count: 1 }, inputs: { iron_ore: 1, coal: 1 }, station: true },
-  { id: 'iron_pick', output: { item: 'iron_pick', count: 1 }, inputs: { iron_ingot: 3, stick: 2 }, station: true },
-  { id: 'glass', output: { item: 'glass', count: 2 }, inputs: { sand: 2, coal: 1 }, station: true },
-  { id: 'metal_plate', output: { item: 'metal_plate', count: 4 }, inputs: { iron_ingot: 1 }, station: true },
-  { id: 'lamp', output: { item: 'lamp', count: 2 }, inputs: { star_crystal: 1, glass: 1 }, station: true },
-  { id: 'crystal_drill', output: { item: 'crystal_drill', count: 1 }, inputs: { star_crystal: 3, iron_ingot: 2 }, station: true },
-  { id: 'energy_cell', output: { item: 'energy_cell', count: 4 }, inputs: { star_crystal: 1, coal: 1 }, station: true },
-  { id: 'energy_blade', output: { item: 'energy_blade', count: 1 }, inputs: { iron_ingot: 2, star_crystal: 1 }, station: true },
-  { id: 'blaster', output: { item: 'blaster', count: 1 }, inputs: { iron_ingot: 3, star_crystal: 2, energy_cell: 1 }, station: true },
+type RecipeSpec = Omit<Recipe, 'inputs'> & { inputs?: Record<string, number> };
+
+function shaped(r: RecipeSpec): Recipe {
+  const inputs: Record<string, number> = { ...(r.inputs ?? {}) };
+  if (r.pattern && r.key) {
+    for (const row of r.pattern) for (const ch of row) {
+      if (ch === ' ') continue;
+      const item = r.key[ch];
+      inputs[item] = (inputs[item] ?? 0) + 1;
+    }
+  }
+  // Anything bigger than 2×2 needs a crafting table.
+  const big = !!r.pattern && (r.pattern.length > 2 || r.pattern.some((row) => row.length > 2));
+  return { ...r, inputs, bench: r.bench ?? (big && !r.station) };
+}
+
+const K = { P: 'planks', S: 'stick', C: 'cobble', I: 'iron_ingot', X: 'star_crystal', E: 'energy_cell', F: 'plant_fiber', G: 'glass', M: 'metal_plate', N: 'neuro_core', L: 'plasteel', O: 'coal' };
+
+export const RECIPES: Recipe[] = ([
+  { id: 'planks', output: { item: 'planks', count: 4 }, pattern: ['W'], key: { W: 'log' } },
+  { id: 'stick', output: { item: 'stick', count: 4 }, pattern: ['P', 'P'], key: K },
+  { id: 'workbench', output: { item: 'workbench', count: 1 }, pattern: ['PP', 'PP'], key: K },
+  { id: 'crafting_table', output: { item: 'crafting_table', count: 1 }, pattern: ['CPC', 'POP', 'CPC'], key: K },
+  { id: 'wood_sword', output: { item: 'wood_sword', count: 1 }, pattern: ['P', 'P', 'S'], key: K, bench: true },
+  { id: 'stone_sword', output: { item: 'stone_sword', count: 1 }, pattern: ['C', 'C', 'S'], key: K, bench: true },
+  { id: 'stone_pick', output: { item: 'stone_pick', count: 1 }, pattern: ['CCC', ' S ', ' S '], key: K },
+  { id: 'hoe', output: { item: 'hoe', count: 1 }, pattern: ['PP', ' S', ' S'], key: K },
+  { id: 'bow', output: { item: 'bow', count: 1 }, pattern: [' SF', 'S F', ' SF'], key: K },
+  { id: 'arrow', output: { item: 'arrow', count: 4 }, pattern: ['C', 'S', 'F'], key: K },
+  { id: 'bread', output: { item: 'bread', count: 1 }, pattern: ['WWW'], key: { W: 'wheat' } },
+  { id: 'iron_sword', output: { item: 'iron_sword', count: 1 }, pattern: ['I', 'I', 'S'], key: K, bench: true },
+  { id: 'iron_pick', output: { item: 'iron_pick', count: 1 }, pattern: ['III', ' S ', ' S '], key: K },
+  { id: 'katana', output: { item: 'katana', count: 1 }, pattern: ['  I', ' I ', 'S  '], key: K },
+  { id: 'kunai', output: { item: 'kunai', count: 4 }, pattern: [' I', 'S '], key: K, bench: true },
+  { id: 'iron_ingot', output: { item: 'iron_ingot', count: 1 }, pattern: ['R', 'O'], key: { R: 'iron_ore', O: 'coal' }, station: true },
+  { id: 'glass', output: { item: 'glass', count: 2 }, pattern: ['DD', 'O '], key: { D: 'sand', O: 'coal' }, station: true },
+  { id: 'cooked_meat', output: { item: 'cooked_meat', count: 2 }, pattern: ['RR', 'O '], key: { R: 'raw_meat', O: 'coal' }, station: true },
+  { id: 'metal_plate', output: { item: 'metal_plate', count: 4 }, pattern: ['I'], key: K, station: true },
+  { id: 'lamp', output: { item: 'lamp', count: 2 }, pattern: ['X', 'G'], key: K, station: true },
+  { id: 'crystal_drill', output: { item: 'crystal_drill', count: 1 }, pattern: ['XXX', ' I ', ' I '], key: K, station: true },
+  { id: 'energy_cell', output: { item: 'energy_cell', count: 4 }, pattern: ['X', 'O'], key: K, station: true },
+  { id: 'energy_blade', output: { item: 'energy_blade', count: 1 }, pattern: ['X', 'I', 'I'], key: K, station: true },
+  { id: 'photon_saber', output: { item: 'photon_saber', count: 1 }, pattern: ['X', 'I', 'E'], key: K, station: true },
+  { id: 'photon_saber_crimson', output: { item: 'photon_saber_crimson', count: 1 }, pattern: ['R', 'I', 'E'], key: { ...K, R: 'rift_shard' }, station: true },
+  { id: 'photon_saber_violet', output: { item: 'photon_saber_violet', count: 1 }, pattern: ['N', 'I', 'E'], key: K, station: true },
+  { id: 'pulse_pistol', output: { item: 'pulse_pistol', count: 1 }, pattern: ['II', ' E'], key: K, station: true },
+  { id: 'blaster', output: { item: 'blaster', count: 1 }, pattern: ['IIX', ' EX', '  I'], key: K, station: true },
+  { id: 'scatter_gun', output: { item: 'scatter_gun', count: 1 }, pattern: ['III', 'LE ', 'L  '], key: K, station: true },
+  { id: 'rail_sniper', output: { item: 'rail_sniper', count: 1 }, pattern: ['GII', 'LXL', '  L'], key: K, station: true },
+  { id: 'arc_rifle', output: { item: 'arc_rifle', count: 1 }, pattern: ['LLN', 'ILN', 'IL '], key: K, station: true },
+  { id: 'dark_alloy', output: { item: 'dark_alloy', count: 4 }, pattern: [' C ', 'CLC', ' C '], key: K, station: true },
+  { id: 'ration', output: { item: 'ration', count: 2 }, pattern: ['B', 'X'], key: { ...K, B: 'bread' }, station: true },
+  { id: 'droid_rollo', output: { item: 'droid_rollo', count: 1 }, pattern: [' G ', 'MNM', ' M '], key: K, station: true },
+  { id: 'droid_tinker', output: { item: 'droid_tinker', count: 1 }, pattern: ['MGM', 'MNM', 'I I'], key: K, station: true },
+  { id: 'droid_sentry', output: { item: 'droid_sentry', count: 1 }, pattern: ['LNL', 'MEM', ' M '], key: K, station: true },
   { id: 'starship', output: { item: 'starship', count: 1 }, inputs: { metal_plate: 16, energy_cell: 8, glass: 4, star_crystal: 4 }, station: true },
-  { id: 'arc_rifle', output: { item: 'arc_rifle', count: 1 }, inputs: { plasteel: 4, neuro_core: 2, iron_ingot: 2 }, station: true },
-  { id: 'dark_alloy', output: { item: 'dark_alloy', count: 4 }, inputs: { plasteel: 1, cobble: 4 }, station: true },
-  { id: 'bread', output: { item: 'bread', count: 1 }, inputs: { wheat: 3 } },
-  { id: 'ration', output: { item: 'ration', count: 2 }, inputs: { bread: 1, star_crystal: 1 }, station: true },
-];
+] as RecipeSpec[]).map(shaped);
+
+/** Crop a grid of item ids (null = empty) to the bounding box of its filled cells. */
+function trimGrid(grid: (string | null)[][]): (string | null)[][] {
+  let top = Infinity, bottom = -1, left = Infinity, right = -1;
+  grid.forEach((row, y) => row.forEach((c, x) => {
+    if (!c) return;
+    top = Math.min(top, y); bottom = Math.max(bottom, y); left = Math.min(left, x); right = Math.max(right, x);
+  }));
+  if (bottom < 0) return [];
+  const out: (string | null)[][] = [];
+  for (let y = top; y <= bottom; y++) out.push(Array.from({ length: right - left + 1 }, (_, i) => grid[y]?.[left + i] ?? null));
+  return out;
+}
+
+/** Match a crafting grid (rows of item ids or null) against shaped recipes; mirrored shapes count too. */
+export function matchGrid(grid: (string | null)[][]): Recipe | null {
+  const g = trimGrid(grid);
+  if (!g.length) return null;
+  const size = Math.max(grid.length, ...grid.map((r) => r.length));
+  for (const r of RECIPES) {
+    if (!r.pattern || !r.key) continue;
+    if (r.bench && size < 3) continue;
+    const pat = r.pattern.map((row) => [...row].map((ch) => (ch === ' ' ? null : r.key![ch])));
+    const pw = Math.max(...pat.map((row) => row.length));
+    const norm = pat.map((row) => Array.from({ length: pw }, (_, i) => row[i] ?? null));
+    const same = (p: (string | null)[][]) => p.length === g.length && p.every((row, y) => row.length === g[y].length && row.every((c, x) => c === g[y][x]));
+    if (same(norm) || same(norm.map((row) => [...row].reverse()))) return r;
+  }
+  return null;
+}

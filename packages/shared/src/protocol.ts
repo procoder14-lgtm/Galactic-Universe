@@ -35,6 +35,11 @@ export type ClientMessage =
   | { t: 'trade_respond'; id: number; accept: boolean }
   | { t: 'craft'; recipe: string; seq: number }
   | { t: 'eat'; slot: number; seq: number }
+  /** Feed the held treat to a wild creature (taming). */
+  | { t: 'tame'; creature: number; slot: number }
+  /** Deploy the companion droid in a slot, or command companions. */
+  | { t: 'droid'; slot: number }
+  | { t: 'companions'; cmd: 'sit' | 'follow' | 'dismiss' }
   | { t: 'chat'; text: string };
 
 export type ServerMessage =
@@ -53,7 +58,9 @@ export type ServerMessage =
   | { t: 'creatures'; list: [number, number, number, number, number, number, number][]; proj?: [number, number, number, number][] }
   | { t: 'vitals'; health: number; hunger: number; dead: boolean }
   | { t: 'env'; time: number }
-  | { t: 'shot'; from: string; origin: Vec3; dir: Vec3; dist: number }
+  | { t: 'shot'; from: string; origin: Vec3; dir: Vec3; dist: number; item?: string }
+  | { t: 'zap'; from: Vec3; to: Vec3; color: number }
+  | { t: 'heal_fx'; pos: Vec3 }
   /** Another player's ability effect (for visuals) and suit appearance. */
   | { t: 'fx'; from: string; ability: string; pos: Vec3; radius: number; color: number }
   | { t: 'look'; id: string; suit: string; look: { primary: number; accent: number; helmet: number } }

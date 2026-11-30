@@ -40,6 +40,7 @@ export enum Block {
   TallGrass = 38,
   RedFlower = 39,
   BlueFlower = 40,
+  Workbench = 41,
 }
 
 export interface BlockDef {
@@ -101,6 +102,7 @@ export const BLOCKS: Record<number, BlockDef> = {
     solid: false, transparent: true, plant: true, hardness: 0.05, drop: 'wheat',
   }),
   [Block.CraftingTable]: d(Block.CraftingTable, 'Fabricator', 0x5c7a8a, 0x8a6a42, 0x8a6a42, { hardness: 1.2 }),
+  [Block.Workbench]: d(Block.Workbench, 'Crafting Table', 0xb08050, 0x8a6a42, 0x8a6a42, { hardness: 1.2 }),
   [Block.AlienMoss]: d(Block.AlienMoss, 'Alien Moss', 0x8a4fd0, 0x5a4a6a, 0x5a4a6a, { hardness: 0.6, drop: 'dirt' }),
   [Block.Basalt]: d(Block.Basalt, 'Basalt', 0x3c3a40, 0x36343a, 0x302e34, { hardness: 1.8 }),
   [Block.WheatSprout]: d(Block.WheatSprout, 'Wheat Sprout', 0x6ab040, 0x6ab040, 0x6ab040, {
@@ -143,6 +145,8 @@ export function faceVisible(a: number, b: number): boolean {
   if (b === Block.Air) return true;
   const db = blockDef(b);
   if (db.plant) return true;
+  // Leaves have see-through gaps, so faces behind them stay visible (the "fancy leaves" look).
+  if (b === Block.Leaves) return true;
   if (!db.transparent) return false;
   // Same transparent block (water next to water, glass next to glass) hides the shared face.
   return a !== b;

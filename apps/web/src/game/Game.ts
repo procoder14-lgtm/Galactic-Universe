@@ -4,7 +4,7 @@ import {
   type InventorySnapshot, type PlayerState, type ServerMessage, type TradeItem, type SquadOpView,
 } from '@galactic/shared';
 import {
-  CREATURE_KINDS, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
+  CREATURE_KINDS, CREATURE_SPEC, TAME_FOOD, pelletDirs, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
   tickVitals, tryBreak, tryPlace, buildOutpost, missionEvent, newMissionState, acceptMission, completeMission, buyItem, sellItem,
   missionDef, type MissionState, type ObjectiveType, planetSeed, travelSave, JUMP_FUEL, STATION_DECK,
   ABILITIES, SUITS, XP_REWARDS, absorbDamage, addXp, blinkTarget, castAbility, damageMultiplier, mantleTarget, newCombatState,
@@ -15,7 +15,8 @@ import {
 } from '@galactic/game-core';
 import { ChunkManager } from './chunks';
 import { Avatar, makeNameTag } from './avatar';
-import { AudioFx } from './audio';
+import { AudioFx, type Sfx } from './audio';
+import { extrudedItem } from './itemSprites';
 import { CreatureView } from './creatures';
 import { Particles, Sky, Weather } from './effects';
 import { applyVoxelMaterial } from './lighting';
@@ -23,7 +24,7 @@ import { blockTextureArray } from './blockTextures';
 import { LodManager } from './lod';
 import { SHIP, buildShipMesh } from './ship';
 import { Vfx } from './vfx';
-import { buildViewModel, disposeViewModel } from './viewmodel';
+import { buildViewModel, disposeViewModel, poseViewModel } from './viewmodel';
 import { WORLD_HEIGHT, type PlanetId } from '@galactic/shared';
 import { GamepadInput, InputState, attachKeyboardMouse } from './input';
 import { DynamicResolution, PRESETS, type QualityPreset } from './quality';
@@ -67,6 +68,10 @@ export interface Hud {
   toasts: { id: number; text: string; kind: 'info' | 'warn' | 'good' }[];
   dead: boolean;
   nearStation: boolean;
+  /** Near a Crafting Table (3×3 grid). */
+  nearBench: boolean;
+  /** Looking through a sniper scope. */
+  scoped: boolean;
   timeLabel: string;
   weather: string;
   stats: { chunks: number; triangles: number; drawCalls: number; lodTiles: number };
@@ -101,6 +106,9 @@ export interface GameOptions {
 }
 
 const tmpV = new THREE.Vector3();
+/** Friendly names for creatures and companions. */
+const CREATURE_LABEL: Partial<Record<CreatureKind, string>> = { grazer: 'Grazer', vulpin: 'Vulpin', rollo: 'Rollo droid', tinker: 'Tinker droid', sentry: 'Sentry droid', scuttler: 'Scuttler' };
+const DROIDS = new Set<CreatureKind>(['rollo', 'tinker', 'sentry']);
 const tmpV2 = new THREE.Vector3();
 
 export class Game {
@@ -142,6 +150,14 @@ export class Game {
   private crack: THREE.Mesh;
   private held = new THREE.Group();
   private heldItem: string | null | undefined = undefined;
+  /** Weapon animation state: length of the current attack, alternating slash side, equip raise. */
+  private swingDur = 0.25;
+  private swingAlt = false;
+  private equipT = 1;
+  /** Aiming down the sniper scope. */
+  scoped = false;
+  /** Thrown kunai / arrows in flight (visual only; hits are resolved instantly). */
+  private missiles: { mesh: THREE.Object3D; from: THREE.Vector3; dir: THREE.Vector3; dist: number; t: number; speed: number }[] = [];
   /** Exosuit combat state, parkour state and progression. */
   combat: CombatState;
   progression: Progression;
@@ -198,7 +214,7 @@ export class Game {
   private remotes = new Map<string, RemotePlayer>();
   private myId: string | null = null;
   private wasInWater = false;
-  private lightUniforms = { uNight: { value: 0 } };
+  private lightUniforms = { uNight: { value: 0 }, uTime: { value: 0 } };
   private lastFogWeather = 0;
 
   constructor(private canvas: HTMLCanvasElement, private opts: GameOptions) {
@@ -273,6 +289,15 @@ export class Game {
     this.particles = new Particles(q.particles * 2);
     this.scene.add(this.particles.points);
     if (!opts.net && q.creatures > 0) this.creatureSim = new CreatureSim(this.world, planet.id, q.creatures);
+    if (!opts.net && !this.creatureSim) this.creatureSim = new CreatureSim(this.world, planet.id, 0); // companions still need a sim
+    if (this.creatureSim && !opts.net) {
+      const [px, py, pz] = save.player.pos;
+      for (const c of save.companions ?? []) {
+        if (!(c.kind in CREATURE_SPEC)) continue;
+        const k = this.creatureSim.spawnCompanion(c.kind as CreatureKind, 'me', px + 1, py + 0.5, pz + 1, c.health);
+        k.sit = !!c.sit;
+      }
+    }
     this.scene.add(this.creatures.group);
 
     const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004));
@@ -310,7 +335,7 @@ export class Game {
     this.hud = {
       loading: true, loadingProgress: 0, vitals: { ...this.vitals }, mode: this.mode, inventory: this.inventory.snapshot(),
       selected: this.inventory.selected, camera: 'first', flying: false, fps: 0, renderScale: 1, pos: [0, 0, 0], target: null,
-      breakProgress: 0, toasts: [], dead: false, nearStation: false, timeLabel: '', weather: 'Clear',
+      breakProgress: 0, toasts: [], dead: false, nearStation: false, nearBench: false, scoped: false, timeLabel: '', weather: 'Clear',
       stats: { chunks: 0, triangles: 0, drawCalls: 0, lodTiles: 0 }, online: opts.net ? { status: 'connected', players: this.remotes.size + 1 } : null,
       chat: [], underwater: false, piloting: null, op: null, cinematic: null, boss: null, exo: null as unknown as Hud['exo'], players: [], tradeOffers: [],
     };
@@ -502,12 +527,12 @@ export class Game {
       this.audio.play('craft');
       return;
     }
-    if (craft(this.inventory, r, this.isNearStation())) {
+    if (craft(this.inventory, r, { station: this.isNearStation(), bench: this.isNearStation(Block.Workbench) })) {
       this.audio.play('craft');
       this.event('craft', r.output.item, 1);
       this.toast(`Crafted ${r.output.count}× ${itemDef(r.output.item)?.name}`, 'good');
       this.syncInventory();
-    } else this.toast('Missing materials' + (r.station && !this.isNearStation() ? ' (needs a Fabricator nearby)' : ''), 'warn');
+    } else this.toast('Missing materials' + (r.station && !this.isNearStation() ? ' (needs a Fabricator nearby)' : r.bench ? ' (needs a Crafting Table nearby)' : ''), 'warn');
   }
 
   /** Creative mode: spawn any item into the selected slot. */
@@ -581,6 +606,7 @@ export class Game {
       progression: structuredClone(this.progression),
       ship: this.ship ? { pos: [this.ship.body.x, this.ship.body.y, this.ship.body.z], yaw: this.ship.yaw, boarded: this.piloting } : this.save.ship,
       kills: { ...this.kills },
+      companions: this.creatureSim?.companionsOf('me').map((c) => ({ kind: c.kind, health: Math.round(c.health), sit: c.sit })) ?? [],
     };
   }
 
@@ -729,10 +755,17 @@ export class Game {
         case 'env': this.sky.time = m.time; break;
         case 'shot': {
           const o = new THREE.Vector3(m.origin.x, m.origin.y, m.origin.z);
-          this.addTracer(o, new THREE.Vector3(m.dir.x, m.dir.y, m.dir.z), m.dist);
-          if (m.from !== this.myId) this.audio.play('shoot');
+          this.shotVisual(o, new THREE.Vector3(m.dir.x, m.dir.y, m.dir.z), m.dist, m.item ?? 'blaster');
+          if (m.from !== this.myId) this.audio.play(this.shotSound(m.item ?? 'blaster'));
           break;
         }
+        case 'zap': {
+          const f = new THREE.Vector3(m.from.x, m.from.y, m.from.z), t = new THREE.Vector3(m.to.x, m.to.y, m.to.z);
+          const d = t.clone().sub(f);
+          this.addTracer(f, d.clone().normalize(), d.length(), m.color);
+          break;
+        }
+        case 'heal_fx': this.vfx.burst(m.pos.x, m.pos.y, m.pos.z, 0.7, 0x7cf0a0, 0.3); break;
       }
     };
   }
@@ -769,11 +802,11 @@ export class Game {
     };
   }
 
-  private isNearStation(): boolean {
+  private isNearStation(block: Block = Block.CraftingTable): boolean {
     const bx = Math.floor(this.body.x), by = Math.floor(this.body.y), bz = Math.floor(this.body.z);
     for (let y = by - 2; y <= by + 3; y++)
       for (let z = bz - 4; z <= bz + 4; z++)
-        for (let x = bx - 4; x <= bx + 4; x++) if (this.world.getBlock(x, y, z) === Block.CraftingTable) return true;
+        for (let x = bx - 4; x <= bx + 4; x++) if (this.world.getBlock(x, y, z) === block) return true;
     return false;
   }
 
@@ -821,6 +854,7 @@ export class Game {
       this.updateNpc(dt);
       this.syncShipMesh(dt);
       this.updateTracers(dt);
+      this.updateMissiles(dt);
       this.sky.update(dt, this.camera.position, this.scene.background as THREE.Color, this.scene.fog as THREE.Fog);
       this.weather?.update(dt, this.camera.position);
       this.particles.update(dt);
@@ -1575,9 +1609,19 @@ export class Game {
         if (e.type === 'shockwave') { this.vfx.ring(e.x, e.y, e.z, e.r, 0x58e0ff, 0.6); this.shake = 0.3; }
         if (e.type === 'phase') this.toast('The Warden calls in drone reinforcements!', 'warn');
         if (e.type === 'objective_hit' && this.op) { opReactorHit(this.op, e.damage); this.audio.play('hit'); }
+        if (e.type === 'zap') {
+          const f = new THREE.Vector3(e.x, e.y, e.z), d = new THREE.Vector3(e.tx - e.x, e.ty - e.y, e.tz - e.z);
+          this.addTracer(f, d.clone().normalize(), d.length(), e.color);
+          this.audio.play('zap');
+        }
+        if (e.type === 'heal' && this.mode === 'survival' && this.vitals.health < 20 && !this.hud.dead) {
+          this.vitals.health = Math.min(20, this.vitals.health + e.amount);
+          this.vfx.burst(e.x, e.y, e.z, 0.7, 0x7cf0a0, 0.3);
+        }
+        if (e.type === 'companion_kill') this.onKill(e.kind, e.drop);
       }
       this.vfx.syncBolts(this.creatureSim.projectiles);
-      this.creatures.set(this.creatureSim.list.map((c) => ({ id: c.id, kind: c.kind, x: c.body.x, y: c.body.y, z: c.body.z, yaw: c.yaw, hurt: c.hurtT > 0, flags: (c.ai === 'windup' ? 2 : 0) | (c.ai === 'charge' ? 4 : 0) | (c.ai === 'stunned' ? 8 : 0) })));
+      this.creatures.set(this.creatureSim.list.map((c) => ({ id: c.id, kind: c.kind, x: c.body.x, y: c.body.y, z: c.body.z, yaw: c.yaw, hurt: c.hurtT > 0, flags: (c.ai === 'windup' ? 2 : 0) | (c.ai === 'charge' ? 4 : 0) | (c.ai === 'stunned' ? 8 : 0) | (c.owner ? 16 : 0) | (c.sit ? 32 : 0) })));
       this.creatures.update(dt, true);
     } else this.creatures.update(dt, false);
   }
@@ -1710,7 +1754,8 @@ export class Game {
     }
     this.avatar.animate(dt, hs, this.pitch, this.swingT > 0);
     // Subtle FOV widening while sprinting/flying fast (skipped when the change would be tiny).
-    const fovTarget = this.opts.settings.fov + (sprinting || (this.flying && hs > 8) ? 6 : 0);
+    const scope = this.scoped ? itemDef(this.inventory.selectedStack?.item ?? '')?.scope ?? 1 : 1;
+    const fovTarget = this.opts.settings.fov / scope + (scope === 1 && (sprinting || (this.flying && hs > 8)) ? 6 : 0);
     if (Math.abs(this.camera.fov - fovTarget) > 0.05) {
       this.camera.fov += (fovTarget - this.camera.fov) * Math.min(1, dt * 8);
       this.camera.updateProjectionMatrix();
@@ -1799,11 +1844,41 @@ export class Game {
       return;
     }
     this.hudTarget = null;
+    // Companions and taming: looking at a creature with a treat, or at your own pet/droid.
+    const seen = creatureHit && (!this.target || creatureHit.distance < this.target.distance) ? this.creatures.states.find((c) => c.id === creatureHit.id) : undefined;
+    if (seen && ((seen.flags ?? 0) & 16)) {
+      const name = CREATURE_LABEL[seen.kind] ?? seen.kind;
+      const sitting = ((seen.flags ?? 0) & 32) !== 0;
+      this.hudTarget = `Your ${name} — use/place to ${sitting ? 'follow you' : 'stay here'}`;
+      this.highlight.visible = false;
+      if (this.input.take('use')) {
+        this.input.placing = false;
+        this.useCd = 0.3;
+        if (this.opts.net) { this.opts.net.client.send({ t: 'companions', cmd: sitting ? 'follow' : 'sit' }); this.toast(sitting ? 'Companions: follow' : 'Companions: stay'); }
+        else {
+          const c = this.creatureSim?.get(seen.id);
+          if (c) { c.sit = !c.sit; this.toast(c.sit ? `${name}: staying here` : `${name}: following you`, 'good'); }
+        }
+        this.audio.play(DROIDS.has(seen.kind) ? 'droid' : 'tame');
+      }
+      if (attackPressed) return; // never hit your own companions
+      if (!isRanged(heldItem)) return;
+    } else if (seen && heldItem && TAME_FOOD[seen.kind]?.includes(heldItem)) {
+      this.hudTarget = `Wild ${CREATURE_LABEL[seen.kind] ?? seen.kind} — use/place to feed ${itemDef(heldItem)?.name} (tame it)`;
+      if (this.input.take('use')) {
+        this.input.placing = false;
+        this.useCd = 0.4;
+        this.tameCreature(seen.id, heldItem, seen);
+        return;
+      }
+    }
     // Ranged weapon: attack fires instead of mining.
     if (isRanged(heldItem)) {
       this.highlight.visible = false;
       this.crack.visible = false;
       this.breakProgress = 0;
+      const sdef = itemDef(heldItem!);
+      if (sdef?.scope && this.input.take('use')) { this.input.placing = false; this.scoped = !this.scoped; this.emit(); }
       if ((attackPressed || this.input.mining) && this.attackCd <= 0) this.fire(heldItem!, origin, dir);
       return;
     }
@@ -1811,8 +1886,10 @@ export class Game {
     if (creatureHit && (!this.target || creatureHit.distance < this.target.distance)) {
       if ((attackPressed || this.input.mining) && this.attackCd <= 0) {
         this.attackCd = meleeCooldown(heldItem);
-        this.swingT = 0.25;
-        this.audio.play('hit');
+        this.startSwing(Math.max(0.22, this.attackCd));
+        const st = heldItem ? itemDef(heldItem)?.style : undefined;
+        this.audio.play(st === 'saber' || st === 'blade' ? 'saber' : st === 'katana' || st === 'sword' ? 'slash' : 'hit');
+        if (st !== undefined && st !== 'sword') this.audio.play('hit');
         if (this.opts.net) {
           this.opts.net.client.send({ t: 'attack', creature: creatureHit.id, item: heldItem, seq: this.opts.net.client.seq++ });
         } else if (this.creatureSim) {
@@ -1820,7 +1897,8 @@ export class Game {
           const kind = c?.kind;
           const dmg = meleeDamage(heldItem) * damageMultiplier(this.combat, true) * weaponBonus(this.progression, heldItem);
           const drop = c && this.creatureSim.damage(c, dmg, this.body.x, this.body.z);
-          if (heldItem === 'energy_blade') this.vfx.burst(origin.x + dir.x * 2, origin.y + dir.y * 2, origin.z + dir.z * 2, 0.8, 0x9a7cff, 0.15);
+          const gl = heldItem ? itemDef(heldItem)?.glow : undefined;
+          if (gl && !isRanged(heldItem)) this.vfx.burst(origin.x + dir.x * 2, origin.y + dir.y * 2, origin.z + dir.z * 2, 0.9, gl, 0.18);
           if (c && c.health <= 0) this.onKill(kind!, drop || null);
         }
       }
@@ -1887,32 +1965,111 @@ export class Game {
   private fire(item: string, origin: THREE.Vector3, dir: THREE.Vector3) {
     const def = itemDef(item)!;
     this.attackCd = def.cooldown ?? 0.35;
-    this.swingT = 0.15;
+    this.startSwing(Math.min(0.5, Math.max(0.15, this.attackCd * 0.8)));
     if (this.mode === 'survival' && def.ammo && this.inventory.count(def.ammo) < 1) {
-      this.toast(`Out of ${itemDef(def.ammo)?.name}s — craft more at a Fabricator`, 'warn');
+      const ammoName = itemDef(def.ammo)?.name ?? 'ammo';
+      this.toast(def.ammo === 'energy_cell' ? `Out of ${ammoName}s — craft more at a Fabricator` : `Out of ${ammoName}s — craft more at a Crafting Table`, 'warn');
       this.attackCd = 0.8;
       return;
     }
-    this.audio.play('shoot');
+    this.audio.play(this.shotSound(item));
+    if (def.style === 'sniper') this.shake = Math.max(this.shake, 0.12);
     if (this.opts.net) {
       this.opts.net.client.send({ t: 'shoot', dir: { x: dir.x, y: dir.y, z: dir.z }, item, seq: this.opts.net.client.seq++ });
-      return; // the server's 'shot' message draws the tracer for everyone
+      return; // the server's 'shot' messages draw the shots for everyone
     }
     if (this.mode === 'survival' && def.ammo && (item !== 'arc_rifle' || ++this.arcShots % 4 === 0)) { this.inventory.remove(def.ammo, 1); this.syncInventory(); }
     const eye = new THREE.Vector3(this.body.x, this.body.y + PLAYER.eyeHeight, this.body.z);
     const range = def.range ?? 24;
-    const wall = raycastVoxels(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, range, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== Block.Water);
-    const maxD = wall ? wall.distance : range;
-    const hit = this.creatureSim?.raycast(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, maxD) ?? null;
-    this.addTracer(eye, dir, hit ? hit.distance : maxD, item === 'arc_rifle' ? 0x58e0ff : 0xff9a5a);
-    if (hit && this.creatureSim) {
-      const kind = hit.creature.kind;
-      const dmg = (def.damage ?? 6) * damageMultiplier(this.combat, false) * weaponBonus(this.progression, item);
-      const drop = this.creatureSim.damage(hit.creature, dmg, this.body.x, this.body.z);
-      this.audio.play('hit');
-      if (hit.creature.health <= 0) this.onKill(kind, drop);
-    } else if (wall) this.particles.burst(wall.x, wall.y, wall.z, 0xffb070, 5);
+    for (const pd of pelletDirs(dir, def.pellets ?? 1)) {
+      const d = new THREE.Vector3(pd.x, pd.y, pd.z);
+      const wall = raycastVoxels(eye.x, eye.y, eye.z, d.x, d.y, d.z, range, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== Block.Water);
+      const maxD = wall ? wall.distance : range;
+      const hit = this.creatureSim?.raycast(eye.x, eye.y, eye.z, d.x, d.y, d.z, maxD) ?? null;
+      this.shotVisual(eye, d, hit ? hit.distance : maxD, item);
+      if (hit && this.creatureSim && hit.creature.health > 0) {
+        const kind = hit.creature.kind;
+        const dmg = (def.damage ?? 6) * damageMultiplier(this.combat, false) * weaponBonus(this.progression, item);
+        const drop = this.creatureSim.damage(hit.creature, dmg, this.body.x, this.body.z);
+        this.audio.play('hit');
+        if (hit.creature.health <= 0) this.onKill(kind, drop);
+      } else if (wall) this.particles.burst(wall.x, wall.y, wall.z, def.glow ?? 0xffb070, 5);
+    }
     void origin;
+  }
+
+  private shotSound(item: string): Sfx {
+    const st = itemDef(item)?.style;
+    return st === 'bow' ? 'bow' : st === 'kunai' ? 'throw' : st === 'sniper' ? 'snipe' : st === 'scatter' ? 'scatter' : 'shoot';
+  }
+
+  /** Tracer bolt for energy guns; a flying arrow/kunai for thrown and bow weapons. */
+  private shotVisual(from: THREE.Vector3, dir: THREE.Vector3, dist: number, item: string) {
+    const def = itemDef(item);
+    if (def?.projectile) {
+      const mesh = extrudedItem(def.style === 'bow' ? 'arrow' : 'kunai', 0.5);
+      // Sprites point up-right (45°): turn so the tip leads along the flight direction.
+      const holder = new THREE.Group();
+      mesh.rotation.set(0, Math.PI / 2, 0);
+      mesh.rotateX(-Math.PI / 4);
+      holder.add(mesh);
+      holder.position.copy(from);
+      holder.lookAt(from.clone().add(dir));
+      this.scene.add(holder);
+      this.missiles.push({ mesh: holder, from: from.clone(), dir: dir.clone(), dist, t: 0, speed: def.style === 'bow' ? 45 : 32 });
+      return;
+    }
+    const color = def?.glow ?? 0xff9a5a;
+    this.addTracer(from, dir, dist, color);
+    if (def?.style === 'sniper') this.addTracer(from.clone().add(new THREE.Vector3(0, 0.01, 0)), dir, dist, 0xffffff);
+  }
+
+  private updateMissiles(dt: number) {
+    for (let i = this.missiles.length - 1; i >= 0; i--) {
+      const f = this.missiles[i];
+      f.t += dt * f.speed;
+      const d = Math.min(f.t, f.dist);
+      f.mesh.position.copy(f.from).addScaledVector(f.dir, d);
+      f.mesh.position.y -= (d / f.speed) ** 2 * 1.5; // a hint of drop
+      if (f.t >= f.dist) {
+        this.particles.burst(Math.floor(f.mesh.position.x), Math.floor(f.mesh.position.y), Math.floor(f.mesh.position.z), 0xd8c8a8, 4);
+        this.scene.remove(f.mesh);
+        disposeViewModel(f.mesh as THREE.Group);
+        this.missiles.splice(i, 1);
+      }
+    }
+  }
+
+  private startSwing(dur: number) {
+    this.swingDur = dur;
+    this.swingT = dur;
+    this.swingAlt = !this.swingAlt;
+  }
+
+  /** Feed a treat to a wild creature. */
+  private tameCreature(id: number, item: string, seen: { kind: CreatureKind; x: number; y: number; z: number }) {
+    const label = CREATURE_LABEL[seen.kind] ?? seen.kind;
+    if (this.opts.net) {
+      this.opts.net.client.send({ t: 'tame', creature: id, slot: this.inventory.selected });
+      this.audio.play('eat');
+      return;
+    }
+    const c = this.creatureSim?.get(id);
+    if (!c) return;
+    if (this.creatureSim!.companionsOf('me').length >= 4) { this.toast('You can have up to 4 companions', 'warn'); return; }
+    const r = this.creatureSim!.tame(c, 'me', item);
+    if (!r) return;
+    if (this.mode === 'survival') { this.inventory.removeFromSlot(this.inventory.selected, 1); this.syncInventory(); }
+    if (r === 'tamed') {
+      this.vfx.burst(c.body.x, c.body.y + 1, c.body.z, 1.2, 0xff7aa8, 0.5);
+      this.audio.play('tame');
+      this.toast(`The ${label} is now your companion! Use/place on it to make it stay or follow.`, 'good');
+      this.saveNow();
+    } else {
+      this.particles.burst(Math.floor(c.body.x), Math.floor(c.body.y + 1), Math.floor(c.body.z), 0x9a9a9a, 4);
+      this.audio.play('eat');
+      this.toast(`The ${label} liked that… try again`);
+    }
   }
 
   private doBreak(t: RayHit) {
@@ -1934,7 +2091,7 @@ export class Game {
   private doUse(t: RayHit | null) {
     const stack = this.inventory.selectedStack;
     // Open the fabricator UI when using one.
-    if (t && t.block === Block.CraftingTable && !this.input.keys.has('ShiftLeft')) { this.uiAction?.('inventory'); return; }
+    if (t && (t.block === Block.CraftingTable || t.block === Block.Workbench) && !this.input.keys.has('ShiftLeft')) { this.uiAction?.('inventory'); return; }
     if (!stack) return;
     const def = itemDef(stack.item);
     if (!def) return;
@@ -1954,6 +2111,20 @@ export class Game {
       this.save.ship = { pos: [b.x, b.y, b.z], yaw: this.yaw };
       this.toast('Starship deployed — look at it and use/place to board', 'good');
       this.syncInventory();
+      return;
+    }
+    if (def.kind === 'companion' && def.droid) {
+      if (this.opts.net) { this.opts.net.client.send({ t: 'droid', slot: this.inventory.selected }); this.audio.play('droid'); return; }
+      if (!this.creatureSim) return;
+      if (this.creatureSim.companionsOf('me').length >= 4) { this.toast('You can have up to 4 companions', 'warn'); return; }
+      const fx = this.body.x - Math.sin(this.yaw) * 1.5, fz = this.body.z - Math.cos(this.yaw) * 1.5;
+      this.creatureSim.spawnCompanion(def.droid, 'me', fx, this.body.y + 0.5, fz);
+      this.inventory.removeFromSlot(this.inventory.selected, 1);
+      this.vfx.burst(fx, this.body.y + 1, fz, 1, 0x7cf0ff, 0.4);
+      this.audio.play('droid');
+      this.toast(`${def.name} activated! It will follow you. Use/place on it to make it stay.`, 'good');
+      this.syncInventory();
+      this.saveNow();
       return;
     }
     if (def.kind === 'food') {
@@ -2000,6 +2171,7 @@ export class Game {
     this.sun.intensity = 1.8 * d * (this.weather?.raining ? 0.5 : 1);
     this.hemi.intensity = 0.45 + 1.35 * d;
     this.lightUniforms.uNight.value = 1 - d;
+    this.lightUniforms.uTime.value = (performance.now() / 1000) % 3600;
     if (this.weather && Math.abs(this.weather.intensity - this.lastFogWeather) > 0.02) {
       this.lastFogWeather = this.weather.intensity;
       this.applyFog(this.weather.intensity);
@@ -2043,18 +2215,14 @@ export class Game {
       for (const c of [...this.held.children]) { this.held.remove(c); disposeViewModel(c as THREE.Group); }
       this.held.add(buildViewModel(item));
       this.heldItem = item;
+      this.equipT = 1;
+      if (this.scoped) { this.scoped = false; this.emit(); }
     }
-    const weapon = !!item && (itemDef(item)?.kind === 'weapon');
-    const bob = Math.sin(performance.now() / 160) * Math.min(1, Math.hypot(this.body.vx, this.body.vz) / 5) * 0.02;
-    const swing = this.swingT > 0 ? Math.sin((this.swingT / 0.25) * Math.PI) * 0.25 : 0;
-    if (weapon && item !== 'energy_blade') {
-      // Guns sit lower-right and recoil backwards instead of swinging.
-      this.held.position.set(0.24, -0.24 + bob, -0.5 + swing * 0.3);
-      this.held.rotation.set(swing * 0.6, 0.04, 0);
-    } else {
-      this.held.position.set(0.36, -0.32 + bob - swing * 0.3, -0.55 - swing * 0.2);
-      this.held.rotation.set(-swing * 1.5, weapon ? 0.15 : 0.6, 0);
-    }
+    poseViewModel(this.held, {
+      item, attack: this.swingT > 0 ? this.swingT / this.swingDur : 0, alt: this.swingAlt,
+      speed: Math.hypot(this.body.vx, this.body.vz), equip: 1 - this.equipT, scoped: this.scoped && this.cameraMode === 'first', time: performance.now() / 1000,
+    });
+    this.equipT = Math.max(0, this.equipT - dt * 4);
     if (this.cinematic) {
       const c = this.cinematic;
       c.t += dt;
@@ -2116,6 +2284,8 @@ export class Game {
       target: this.hudTarget ?? (this.target ? blockDef(this.target.block).name : null),
       breakProgress: this.breakProgress,
       nearStation: this.isNearStation(),
+      nearBench: this.isNearStation(Block.Workbench),
+      scoped: this.scoped && this.cameraMode === 'first',
       timeLabel: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
       weather: this.weather?.raining ? (PLANETS[this.world.planet].id === 'glacius' ? 'Snow' : 'Rain') : 'Clear',
       exo: this.exoHud(),

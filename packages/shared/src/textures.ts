@@ -10,6 +10,7 @@ export const TEXTURES = [
   'ice', 'glass', 'metal_plate', 'lamp', 'farmland', 'wheat', 'wheat_sprout', 'fabricator_top', 'fabricator_side',
   'alien_moss_top', 'alien_moss_side', 'basalt', 'dark_alloy', 'conduit', 'lab_tile', 'reactor', 'beacon', 'alien_stem',
   'alien_cap', 'red_crystal', 'fungus', 'power_core', 'crate', 'tall_grass', 'red_flower', 'blue_flower',
+  'workbench_top', 'workbench_side', 'water_flow',
 ] as const;
 export type TextureName = (typeof TEXTURES)[number];
 export const TEX: Record<TextureName, number> = Object.fromEntries(TEXTURES.map((n, i) => [n, i])) as Record<TextureName, number>;
@@ -56,6 +57,7 @@ const FACES: Partial<Record<Block, [TextureName, TextureName, TextureName]>> = {
   [Block.TallGrass]: ['tall_grass', 'tall_grass', 'tall_grass'],
   [Block.RedFlower]: ['red_flower', 'red_flower', 'red_flower'],
   [Block.BlueFlower]: ['blue_flower', 'blue_flower', 'blue_flower'],
+  [Block.Workbench]: ['workbench_top', 'workbench_side', 'planks'],
 };
 
 /** Precomputed lookup: LAYER[block * 3 + (0 top | 1 side | 2 bottom)]. */

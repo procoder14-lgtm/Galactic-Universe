@@ -17,7 +17,7 @@ describe('missions', () => {
     expect(acceptMission(s, 'first_steps')).toBe(true);
     inv.add('log', 5);
     expect(canComplete(s, 'first_steps', inv)).toBe(false);
-    missionEvent(s, 'craft', 'crafting_table');
+    missionEvent(s, 'craft', 'workbench');
     expect(canComplete(s, 'first_steps', inv)).toBe(true);
     expect(completeMission(s, 'first_steps', inv)).toBe(true);
     expect(inv.count('log')).toBe(1);
@@ -30,7 +30,7 @@ describe('missions', () => {
     const tight = new Inventory(1);
     const s2 = newMissionState();
     acceptMission(s2, 'first_steps');
-    missionEvent(s2, 'craft', 'crafting_table');
+    missionEvent(s2, 'craft', 'workbench');
     tight.slots[0] = { item: 'log', count: 64 };
     expect(completeMission(s2, 'first_steps', tight)).toBe('full');
     expect(tight.count('log')).toBe(64);

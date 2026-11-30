@@ -18,7 +18,7 @@ export function Hud({ hud, game, settings }: { hud: HudState; game: Game; settin
   const selected = hud.inventory[hud.selected];
   return (
     <div className={`hud ${hud.underwater ? 'underwater' : ''} ${hud.cinematic ? 'in-cinematic' : ''}`}>
-      <div className="crosshair" aria-hidden />
+      {hud.scoped ? <div className="scope-overlay" aria-hidden><i /></div> : <div className="crosshair" aria-hidden />}
       <div className="top-left">
         {hud.online && <span className={`chip ${hud.online.status}`}>● {hud.online.status === 'connected' ? `Online · ${hud.online.players} player${hud.online.players === 1 ? '' : 's'}` : hud.online.status}</span>}
         {hud.piloting && <span className="chip good">🚀 {hud.piloting.speed} b/s · altitude {hud.piloting.altitude} · climb above 118 for orbit</span>}

@@ -55,6 +55,8 @@ export interface WorldSaveV3 extends Omit<WorldSaveV2, 'version'> {
 export interface WorldSaveV4 extends Omit<WorldSaveV3, 'version'> {
   version: 4;
   progression: Progression;
+  /** Pets and droids that follow the player (optional: older v4 saves simply have none). */
+  companions?: { kind: string; health: number; sit?: boolean }[];
 }
 
 export type WorldSave = WorldSaveV4;
