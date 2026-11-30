@@ -9,6 +9,7 @@ import { InventoryPanel } from './InventoryPanel';
 import { TouchControls } from './TouchControls';
 import { SettingsPanel } from './SettingsPanel';
 import { HelpPanel } from './HelpPanel';
+import { NpcPanel } from './NpcPanel';
 
 const device = detectDevice();
 
@@ -17,7 +18,7 @@ export function GameView({ session, settings, onSettings, onQuit }: {
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [game, setGame] = useState<Game | null>(null);
-  const [overlay, setOverlay] = useState<'none' | 'pause' | 'inventory' | 'settings' | 'help' | 'chat'>('none');
+  const [overlay, setOverlay] = useState<'none' | 'pause' | 'inventory' | 'settings' | 'help' | 'chat' | 'npc' | 'trade'>('none');
   const [chatText, setChatText] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
   const touch = settings.touchControls === 'on' || (settings.touchControls === 'auto' && device.touch);
@@ -54,6 +55,7 @@ export function GameView({ session, settings, onSettings, onQuit }: {
       if (a === 'pause-open') setOverlay((o) => (o === 'none' ? 'pause' : o));
       if (a === 'chat' && session.kind === 'multi') setOverlay('chat');
       if (a === 'help') setOverlay('help');
+      if (a === 'npc') setOverlay('npc');
     };
   }, [game, session.kind]);
 
@@ -123,6 +125,7 @@ export function GameView({ session, settings, onSettings, onQuit }: {
           {saveError && <div className="banner warn floating" role="alert">{saveError}</div>}
 
           {overlay === 'inventory' && <InventoryPanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
+          {overlay === 'npc' && <NpcPanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
           {overlay === 'chat' && (
             <form className="chat-input" onSubmit={(e) => { e.preventDefault(); if (chatText.trim()) game.sendChat(chatText); setChatText(''); setOverlay('none'); }}>
               <input autoFocus maxLength={200} value={chatText} onChange={(e) => setChatText(e.target.value)} placeholder="Say something…" aria-label="Chat message" />

@@ -80,7 +80,7 @@ export class Inventory {
   }
 
   load(snap: InventorySnapshot): void {
-    this.slots = new Array(Math.max(INVENTORY_SIZE, snap.length)).fill(null);
+    this.slots = new Array(Math.max(this.slots.length, snap.length)).fill(null);
     snap.forEach((s, i) => {
       if (s && itemDef(s.item) && s.count > 0) this.slots[i] = { item: s.item, count: Math.floor(s.count) };
     });

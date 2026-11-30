@@ -1,5 +1,6 @@
 import { SAVE_VERSION, PLANETS, type InventorySnapshot, type PlanetId } from '@galactic/shared';
 import type { GameMode, Vitals } from './survival.js';
+import type { MissionState } from './missions.js';
 
 export interface PlayerSave {
   pos: [number, number, number];
@@ -27,7 +28,27 @@ export interface WorldSaveV2 {
   crops: Record<string, number>;
 }
 
-export type WorldSave = WorldSaveV2;
+/** Per-planet data that is not loaded while the player is elsewhere. */
+export interface PlanetData { edits: Record<string, number[]>; crops: Record<string, number>; landing?: [number, number, number] }
+
+/**
+ * v3 adds missions/credits, the starter outpost flag, spacecraft and multi-planet worlds.
+ * `planet`, `edits` and `crops` always describe the planet the player is currently on;
+ * other visited planets live in `otherPlanets`.
+ */
+export interface WorldSaveV3 extends Omit<WorldSaveV2, 'version'> {
+  version: 3;
+  missions: MissionState;
+  outpostBuilt: boolean;
+  /** Where Quartermaster Vex stands (null on migrated worlds: he waits at the world spawn). */
+  outpostPos?: [number, number, number] | null;
+  kills: Record<string, number>;
+  otherPlanets: Partial<Record<PlanetId, PlanetData>>;
+  /** Parked starship on the current planet, if the player owns one and has placed it. */
+  ship: { pos: [number, number, number]; yaw: number } | null;
+}
+
+export type WorldSave = WorldSaveV3;
 
 /** v1 saves (prototype format): no planet, mode, vitals or crops; edits as tuples. */
 export interface WorldSaveV1 {
@@ -64,6 +85,15 @@ const MIGRATIONS: Record<number, (s: AnySave) => AnySave> = {
     };
     return out as unknown as AnySave;
   },
+  2: (raw) => {
+    const s = raw as unknown as WorldSaveV2;
+    const out: WorldSaveV3 = {
+      ...s, version: 3, missions: { active: [], completed: [], credits: 0 },
+      // Existing worlds keep their terrain untouched: no outpost is stamped into them.
+      outpostBuilt: true, kills: {}, otherPlanets: {}, ship: null,
+    };
+    return out as unknown as AnySave;
+  },
 };
 
 export class SaveError extends Error {}
@@ -88,7 +118,12 @@ export function migrateSave(input: unknown): WorldSave {
 export function newWorldSave(opts: { id: string; name: string; seed: number; planet: PlanetId; mode: GameMode }): WorldSave {
   const now = Date.now();
   return {
-    version: 2,
+    version: 3,
+    missions: { active: [], completed: [], credits: 0 },
+    outpostBuilt: false,
+    kills: {},
+    otherPlanets: {},
+    ship: null,
     ...opts,
     createdAt: now,
     updatedAt: now,

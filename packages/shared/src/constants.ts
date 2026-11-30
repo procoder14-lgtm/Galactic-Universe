@@ -19,4 +19,4 @@ export const PLAYER = {
 } as const;
 
 export const MAX_PLAYERS_PER_ROOM = 8;
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;

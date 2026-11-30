@@ -7,7 +7,7 @@ import type { World } from './world.js';
  * Creature simulation shared by single-player (browser) and the multiplayer server.
  * No rendering here — the client draws whatever states it is given.
  */
-export type CreatureKind = 'grazer' | 'scuttler' | 'stalker';
+export type CreatureKind = 'grazer' | 'scuttler' | 'stalker' | 'warden';
 export type AiState = 'idle' | 'wander' | 'chase' | 'attack' | 'flee' | 'retreat';
 
 export interface CreatureState {
@@ -34,6 +34,8 @@ export const CREATURE_SPEC: Record<CreatureKind, CreatureSpec> = {
   grazer: { health: 8, speed: 1.6, w: 0.9, h: 1.1, hostile: false, damage: 0, sight: 8, drop: 'ration', dropCount: 1 },
   scuttler: { health: 10, speed: 3.2, w: 0.8, h: 0.7, hostile: true, damage: 2, sight: 16, drop: 'star_crystal', dropCount: 1 },
   /** Night hunter: tougher, smarter, hunts in packs. */
+  /** Boss: slow, heavily armoured crystalline guardian. */
+  warden: { health: 90, speed: 2.1, w: 1.6, h: 2.6, hostile: true, damage: 5, sight: 30, drop: 'star_crystal', dropCount: 8 },
   stalker: { health: 18, speed: 3.6, w: 0.7, h: 1.9, hostile: true, damage: 3, sight: 22, drop: 'energy_cell', dropCount: 2 },
 };
 
@@ -97,7 +99,7 @@ export class CreatureSim {
         const d = Math.hypot(p.x - c.body.x, p.z - c.body.z);
         if (d < dist) { dist = d; target = p; }
       }
-      const despawn = !target || dist > 80 || c.health <= 0 || (spec.hostile && peaceful) || (c.kind === 'stalker' && !isNight && c.ai !== 'chase');
+      const despawn = !target || (dist > 80 && c.kind !== 'warden') || c.health <= 0 || (spec.hostile && peaceful) || (c.kind === 'stalker' && !isNight && c.ai !== 'chase');
       if (despawn) { this.list.splice(i, 1); continue; }
       if (this.world.getBlock(Math.floor(c.body.x), 1, Math.floor(c.body.z)) === -1) continue; // chunk not loaded
       c.timer -= dt; c.hurtT -= dt; c.attackCd -= dt;
@@ -107,8 +109,8 @@ export class CreatureSim {
       // ── decide ──
       if (spec.hostile) {
         const sees = this.canSee(c, p, spec.sight);
-        if (c.health < spec.health * 0.3 && c.ai !== 'retreat') { c.ai = 'retreat'; c.timer = 4; }
-        else if (sees && (isNight || c.hurtT > -8 || c.kind === 'scuttler' && dist < 6) && c.ai !== 'retreat') {
+        if (c.kind !== 'warden' && c.health < spec.health * 0.3 && c.ai !== 'retreat') { c.ai = 'retreat'; c.timer = 4; }
+        else if (sees && (isNight || c.hurtT > -8 || c.kind === 'warden' || c.kind === 'scuttler' && dist < 6) && c.ai !== 'retreat') {
           if (c.ai !== 'chase' && c.ai !== 'attack') this.alertPack(c, p.id);
           c.ai = dist < 1.4 ? 'attack' : 'chase';
           c.target = p.id;
@@ -233,7 +235,7 @@ export class CreatureSim {
 }
 
 /** Compact network form: [id, kindIndex, x, y, z, yaw, hurt(0/1)] with 2-decimal precision. */
-export const CREATURE_KINDS: CreatureKind[] = ['grazer', 'scuttler', 'stalker'];
+export const CREATURE_KINDS: CreatureKind[] = ['grazer', 'scuttler', 'stalker', 'warden'];
 export type CreatureNet = [number, number, number, number, number, number, number];
 export function creatureToNet(c: CreatureState): CreatureNet {
   const r = (n: number) => Math.round(n * 100) / 100;

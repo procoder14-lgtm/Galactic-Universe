@@ -1,6 +1,6 @@
 import { Block } from './blocks.js';
 
-export type ItemKind = 'block' | 'material' | 'tool' | 'food' | 'seed' | 'weapon';
+export type ItemKind = 'block' | 'material' | 'tool' | 'food' | 'seed' | 'weapon' | 'vehicle';
 
 export interface ItemDef {
   id: string;
@@ -60,6 +60,7 @@ export const ITEMS: Record<string, ItemDef> = {
   energy_cell: { id: 'energy_cell', name: 'Energy Cell', kind: 'material', stack: 64, color: 0x7cf0a0 },
   energy_blade: { id: 'energy_blade', name: 'Energy Blade', kind: 'weapon', stack: 1, color: 0x9a7cff, damage: 7, range: 3.5, cooldown: 0.4 },
   blaster: { id: 'blaster', name: 'Plasma Blaster', kind: 'weapon', stack: 1, color: 0xff7a4a, damage: 6, range: 24, ammo: 'energy_cell', cooldown: 0.35 },
+  starship: { id: 'starship', name: 'Starship', kind: 'vehicle', stack: 1, color: 0xdfe6f0 },
   hoe: { id: 'hoe', name: 'Hoe', kind: 'tool', stack: 1, color: 0xb88e52, mineSpeed: 1 },
 };
 
@@ -95,6 +96,7 @@ export const RECIPES: Recipe[] = [
   { id: 'energy_cell', output: { item: 'energy_cell', count: 4 }, inputs: { star_crystal: 1, coal: 1 }, station: true },
   { id: 'energy_blade', output: { item: 'energy_blade', count: 1 }, inputs: { iron_ingot: 2, star_crystal: 1 }, station: true },
   { id: 'blaster', output: { item: 'blaster', count: 1 }, inputs: { iron_ingot: 3, star_crystal: 2, energy_cell: 1 }, station: true },
+  { id: 'starship', output: { item: 'starship', count: 1 }, inputs: { metal_plate: 16, energy_cell: 8, glass: 4, star_crystal: 4 }, station: true },
   { id: 'bread', output: { item: 'bread', count: 1 }, inputs: { wheat: 3 } },
   { id: 'ration', output: { item: 'ration', count: 2 }, inputs: { bread: 1, star_crystal: 1 }, station: true },
 ];

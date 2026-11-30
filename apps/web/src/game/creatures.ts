@@ -43,6 +43,35 @@ function buildMesh(kind: CreatureKind): { group: THREE.Group; legs: THREE.Object
       legs.push(lg);
       g.add(lg);
     }
+  } else if (kind === 'warden') {
+    // Boss: hulking crystal golem.
+    const crystal = new THREE.MeshBasicMaterial({ color: 0x58e0ff });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.4, 1.0), mat(0x3a4a5c));
+    body.position.y = 1.5;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 0.8), mat(0x2c3a4a));
+    head.position.y = 2.5;
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, 0.05), crystal);
+    eye.position.set(0, 0.05, -0.42);
+    head.add(eye);
+    g.add(body, head);
+    for (const [x, y, z, s] of [[-0.5, 2.3, 0.2, 0.5], [0.45, 2.4, 0.1, 0.6], [0, 2.4, 0.4, 0.45], [-0.2, 2.1, 0.5, 0.35]]) {
+      const spike = new THREE.Mesh(new THREE.BoxGeometry(0.22, s, 0.22), crystal);
+      spike.position.set(x, y + s / 2, z);
+      spike.rotation.z = x * 0.4;
+      g.add(spike);
+    }
+    for (const x of [-0.45, 0.45]) {
+      const lg = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, 0.5).translate(0, -0.42, 0), mat(0x26323e));
+      lg.position.set(x, 0.85, 0);
+      legs.push(lg);
+      g.add(lg);
+    }
+    for (const x of [-0.95, 0.95]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.3, 0.45).translate(0, -0.6, 0), mat(0x3a4a5c));
+      arm.position.set(x, 2.1, 0);
+      legs.push(arm);
+      g.add(arm);
+    }
   } else {
     // Stalker: tall, thin night hunter with glowing eyes.
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.8, 0.35), mat(0x1c1f2a));

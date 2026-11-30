@@ -5,7 +5,8 @@ import {
 } from '@galactic/shared';
 import {
   CREATURE_KINDS, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
-  tickVitals, tryBreak, tryPlace, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
+  tickVitals, tryBreak, tryPlace, buildOutpost, missionEvent, newMissionState, acceptMission, completeMission, buyItem, sellItem,
+  missionDef, type MissionState, type ObjectiveType, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
 } from '@galactic/game-core';
 import { ChunkManager } from './chunks';
 import { Avatar, makeNameTag } from './avatar';
@@ -102,6 +103,10 @@ export class Game {
   private creatureSim: CreatureSim | null = null;
   private creatures = new CreatureView();
   private tracers: { line: THREE.Line; life: number }[] = [];
+  /** Missions, credits (single-player). */
+  missions: MissionState;
+  private npc: { avatar: Avatar; pos: THREE.Vector3 } | null = null;
+  static readonly NPC_NAME = 'Quartermaster Vex';
   private avatar = new Avatar();
   private highlight: THREE.LineSegments;
   private crack: THREE.Mesh;
@@ -233,6 +238,8 @@ export class Game {
 
     // Player state
     this.vitals = opts.net ? newVitals() : { ...save.player.vitals };
+    this.missions = opts.net ? newMissionState() : structuredClone(save.missions ?? newMissionState());
+    Object.assign(this.kills, opts.net ? {} : save.kills ?? {});
     const p = opts.net ? undefined : save.player.pos;
     const hasPos = p && p.every((n) => Number.isFinite(n));
     this.spawn = opts.net ? { ...opts.net.welcome.players.find((pl) => pl.id === this.myId)!.pos } : this.world.generator.findSpawnColumn();
@@ -300,6 +307,7 @@ export class Game {
     this.lod.dispose();
     this.creatures.dispose();
     this.avatar.dispose();
+    this.npc?.avatar.dispose();
     for (const r of this.remotes.values()) r.avatar.dispose();
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     window.removeEventListener('resize', this.onResize);
@@ -429,6 +437,7 @@ export class Game {
     }
     if (craft(this.inventory, r, this.isNearStation())) {
       this.audio.play('craft');
+      this.event('craft', r.output.item, 1);
       this.toast(`Crafted ${r.output.count}× ${itemDef(r.output.item)?.name}`, 'good');
       this.syncInventory();
     } else this.toast('Missing materials' + (r.station && !this.isNearStation() ? ' (needs a Fabricator nearby)' : ''), 'warn');
@@ -491,6 +500,8 @@ export class Game {
       },
       edits: this.world.exportEdits(),
       crops: { ...this.crops },
+      missions: structuredClone(this.missions),
+      kills: { ...this.kills },
     };
   }
 
@@ -636,6 +647,7 @@ export class Game {
         this.hud.loading = false;
         // If spawning inside terrain (or a stale saved position), lift to the surface.
         this.settleBody();
+        if (!this.opts.net) this.setupOutpost();
       }
       this.updateCamera(dt);
       this.renderer.render(this.scene, this.camera);
@@ -654,6 +666,7 @@ export class Game {
     }
     if (!this.paused || this.opts.net) {
       this.updateCreatures(dt);
+      this.updateNpc(dt);
       this.updateTracers(dt);
       this.sky.update(dt, this.camera.position, this.scene.background as THREE.Color, this.scene.fog as THREE.Fog);
       this.weather?.update(dt, this.camera.position);
@@ -692,6 +705,96 @@ export class Game {
 
     this.hudT += dt;
     if (this.hudT > 0.12) { this.hudT = 0; this.refreshHud(); }
+  }
+
+  /** First load of a new world: stamp the outpost near spawn. Always: place Vex. */
+  private setupOutpost() {
+    let pos = this.save.outpostPos ?? null;
+    if (!this.save.outpostBuilt) {
+      const p = buildOutpost(this.world, Math.floor(this.spawn.x) + 7, Math.floor(this.spawn.z) + 7);
+      pos = [p.x, p.y, p.z];
+      this.save.outpostBuilt = true;
+      this.save.outpostPos = pos;
+      this.toast('A supply outpost is nearby — talk to Quartermaster Vex', 'good');
+    }
+    if (!pos) {
+      const x = Math.floor(this.spawn.x) + 2, z = Math.floor(this.spawn.z) + 2;
+      pos = [x + 0.5, this.world.surfaceY(x, z), z + 0.5];
+    }
+    const avatar = new Avatar(0x3a4458, 0xffb020);
+    avatar.root.add(makeNameTag(Game.NPC_NAME));
+    avatar.root.position.set(pos[0], pos[1], pos[2]);
+    this.scene.add(avatar.root);
+    this.npc = { avatar, pos: new THREE.Vector3(pos[0], pos[1], pos[2]) };
+  }
+
+  private updateNpc(dt: number) {
+    if (!this.npc) return;
+    const { avatar, pos } = this.npc;
+    const dx = this.body.x - pos.x, dz = this.body.z - pos.z;
+    const near = Math.hypot(dx, dz) < 10;
+    const want = near ? Math.atan2(-dx, -dz) : avatar.root.rotation.y;
+    let d = want - avatar.root.rotation.y;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    avatar.root.rotation.y += d * Math.min(1, dt * 4);
+    avatar.animate(dt, 0, 0, false);
+  }
+
+  private npcRay(origin: THREE.Vector3, dir: THREE.Vector3, max: number): number | null {
+    if (!this.npc) return null;
+    const p = this.npc.pos;
+    const box = new THREE.Box3(new THREE.Vector3(p.x - 0.4, p.y, p.z - 0.4), new THREE.Vector3(p.x + 0.4, p.y + 1.9, p.z + 0.4));
+    const hit = new THREE.Ray(origin, dir).intersectBox(box, new THREE.Vector3());
+    const d = hit ? hit.distanceTo(origin) : Infinity;
+    return d <= max ? d : null;
+  }
+
+  // ───────────────────────── missions & trading ─────────────────────────
+
+  private event(type: ObjectiveType, id: string, count = 1) {
+    if (this.opts.net) return;
+    const before = JSON.stringify(this.missions.active);
+    const changed = missionEvent(this.missions, type, id, count);
+    if (!changed.length || before === JSON.stringify(this.missions.active)) return;
+    for (const mid of new Set(changed)) {
+      const a = this.missions.active.find((m) => m.id === mid)!;
+      const def = missionDef(mid)!;
+      def.objectives.forEach((o, i) => {
+        if (o.type === type && o.id === id && a.progress[i] === o.count) { this.toast(`✓ ${o.label}`, 'good'); this.audio.play('quest'); }
+      });
+    }
+    this.emit();
+  }
+
+  acceptMission(id: string) {
+    if (!acceptMission(this.missions, id)) { this.toast('You can run up to 3 missions at a time', 'warn'); return; }
+    const def = missionDef(id)!;
+    this.audio.play('quest');
+    this.toast(`Mission accepted: ${def.title}`, 'good');
+    if (def.boss && this.creatureSim && this.npc) {
+      const a = Math.random() * Math.PI * 2;
+      const x = Math.floor(this.npc.pos.x + Math.cos(a) * 24), z = Math.floor(this.npc.pos.z + Math.sin(a) * 24);
+      const y = this.world.surfaceY(x, z);
+      if (y > 0) { const b = this.creatureSim.spawnAt('warden', x + 0.5, y + 0.1, z + 0.5); b.ai = 'chase'; b.target = 'me'; b.lastSeen = { x: this.body.x, z: this.body.z }; }
+      this.toast('The ground trembles… the Crystal Warden approaches!', 'warn');
+    }
+    this.emit();
+  }
+
+  completeMission(id: string) {
+    const r = completeMission(this.missions, id, this.inventory);
+    if (r === 'full') { this.toast('Make room in your inventory for the reward first', 'warn'); return; }
+    if (!r) return;
+    const def = missionDef(id)!;
+    this.audio.play('quest');
+    this.toast(`Mission complete: ${def.title} (+${def.reward.credits} credits)`, 'good');
+    this.syncInventory();
+  }
+
+  trade(kind: 'buy' | 'sell', item: string, count = 1) {
+    const err = kind === 'buy' ? buyItem(this.missions, this.inventory, item, count) : sellItem(this.missions, this.inventory, item, count);
+    if (err) this.toast(err, 'warn');
+    else { this.audio.play('craft'); this.syncInventory(); }
   }
 
   private updateCreatures(dt: number) {
@@ -833,6 +936,7 @@ export class Game {
 
   private vitalsInput = { sprinting: false, moving: false };
   private jumpBuffer = 0;
+  private hudTarget: string | null = null;
   private coyote = 0;
 
   private updateVitals(dt: number) {
@@ -885,6 +989,15 @@ export class Game {
 
     const attackPressed = this.input.take('attack');
     const heldItem = this.inventory.selectedStack?.item ?? null;
+    const npcD = this.npcRay(origin, dir, 4.5 + extra);
+    if (npcD !== null && (!this.target || npcD < this.target.distance)) {
+      this.hudTarget = `${Game.NPC_NAME} — use/place to talk`;
+      this.highlight.visible = false;
+      this.crack.visible = false;
+      if (this.input.take('use') || attackPressed) { this.input.placing = false; this.uiAction?.('npc'); }
+      return;
+    }
+    this.hudTarget = null;
     // Ranged weapon: attack fires instead of mining.
     if (isRanged(heldItem)) {
       this.highlight.visible = false;
@@ -962,6 +1075,7 @@ export class Game {
     this.inventory.add(item, count);
     this.kills[kind] = (this.kills[kind] ?? 0) + 1;
     this.onEvent?.({ type: 'kill', id: kind, count: 1 });
+    this.event('kill', kind);
     this.toast(`Defeated ${kind} · +${count} ${itemDef(item)?.name}`, 'good');
     this.syncInventory();
   }
@@ -1004,6 +1118,8 @@ export class Game {
     if (!r.ok) { if (r.reason !== 'nothing to break') this.toast(capitalize(r.reason), 'warn'); return; }
     this.audio.play('break');
     this.particles.burst(t.x, t.y, t.z, blockDef(before).side, 14);
+    if (before === Block.Wheat) this.event('harvest', 'wheat');
+    else { const it = itemForBlock(before); if (it) this.event('mine', it); }
     if (this.mode === 'survival') this.vitals.hunger = Math.max(0, this.vitals.hunger - 0.02);
     delete this.crops[`${t.x},${t.y + 1},${t.z}`];
     if (this.opts.net) this.opts.net.client.send({ t: 'break', x: t.x, y: t.y, z: t.z, seq: this.opts.net.client.seq++ });
@@ -1113,7 +1229,7 @@ export class Game {
       fps: Math.round(this.dynRes.fps),
       renderScale: this.dynRes.scale,
       pos: [Math.floor(this.body.x), Math.floor(this.body.y), Math.floor(this.body.z)],
-      target: this.target ? blockDef(this.target.block).name : null,
+      target: this.hudTarget ?? (this.target ? blockDef(this.target.block).name : null),
       breakProgress: this.breakProgress,
       nearStation: this.isNearStation(),
       timeLabel: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
