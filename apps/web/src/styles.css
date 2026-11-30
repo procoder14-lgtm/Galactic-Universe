@@ -348,3 +348,5 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .catalogue { margin-bottom: 1em; }
 .cat-search { width: 100%; background: var(--panel-solid); border: 1px solid var(--border); border-radius: 10px; padding: 0.55em 0.7em; font-size: 16px; margin-bottom: 8px; color: inherit; }
 .cat-grid { max-height: min(46vh, 380px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 2px; }
+.mode-switch { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 6px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
+.mode-switch span { color: var(--muted); font-size: 0.9em; flex: 1; }

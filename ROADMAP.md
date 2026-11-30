@@ -58,6 +58,10 @@ pulse pistol, scatter cannon, rail sniper with scope · ✅ Pixel-art item sprit
 ✅ Taming (vulpins, grazers) and three original companion droids · ✅ Water, foliage and creature animation ·
 🟡 Companions in multiplayer are not saved · ⬜ Drag-and-drop between inventory slots (tap-to-move works) · ⬜ Pet breeding
 
+## Phase 11 — World (v0.7)
+✅ In-game Survival/Creative switch · ✅ Natural structures on every planet with loot chests ·
+⬜ Chests you can store items in · ⬜ Villagers / traders in villages · ⬜ Structures on the distant-terrain LOD
+
 ## Phase 8 — Complete experience
 🟡 Security (validation, rate limits, hashed credentials, headers, CORS) · 🟡 Accessibility (ARIA, focus styles, UI scale,
 reduced motion) · 🟡 Mobile (touch, portrait/landscape, presets — **real iPad untested**) · 🟡 PWA (install/offline/update

@@ -169,6 +169,16 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
               <div className="panel narrow" role="dialog" aria-label="Paused">
                 <h2>Paused</h2>
                 <button className="btn primary big" onClick={resume}>Resume</button>
+                {session.kind === 'single' ? (
+                  <div className="mode-switch" role="radiogroup" aria-label="Game mode">
+                    <span>Game mode</span>
+                    {(['survival', 'creative'] as const).map((m) => (
+                      <button key={m} role="radio" aria-checked={hud.mode === m} className={`btn small ${hud.mode === m ? 'primary' : ''}`} onClick={() => game.setMode(m)}>
+                        {m === 'survival' ? '⛏ Survival' : '✦ Creative'}
+                      </button>
+                    ))}
+                  </div>
+                ) : <p className="hint small">Multiplayer servers are always Survival.</p>}
                 <button className="btn" onClick={() => setOverlay('settings')}>Settings</button>
                 <button className="btn" onClick={() => setOverlay('suitbay')}>Suit Bay</button>
                 <button className="btn" onClick={() => setOverlay('ops')}>Operations{session.kind === 'multi' ? ' (squad)' : ''}</button>

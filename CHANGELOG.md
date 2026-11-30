@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0 — 2026-11-30 — Structures and a game-mode switch
+- **Game mode switch:** the pause menu now has Survival / Creative buttons (single-player). The choice is saved with the world.
+  Multiplayer servers stay Survival.
+- **Natural structures:** about half of all 64×64-block regions hold one, generated from the world seed (the same in
+  single-player and on the server):
+  - *Verdania*: cabins, villages (houses, well, paths, wheat farm), watchtowers with spiral stairs and a lookout, ruins, wells.
+  - *Glacius*: igloos, snowy cabins, ice ruins and towers.
+  - *Rubra*: desert pyramids with a treasure chamber, and crashed starships in craters.
+  - *Umbra*: glowcap shrines and crashed ships.
+  - *Everywhere*: buried dungeons marked by a torch and a stone cairn over a shaft.
+  - **Loot chests** (break them to loot): bread, iron, torches, arrows, crystals, cells… and rare katanas, bows, photon sabers
+    or a Rollo droid.
+  - Trees and alien flora keep out of footprints. The spawn area stays clear. Existing worlds get structures too, but
+    anything you built or dug is kept.
+
 ## 0.6.0 — 2026-11-30 — Crafting table, new weapons, companions, animation
 - **Crafting Table + shaped crafting:** a 2×2 grid in your inventory and a 3×3 grid at a Crafting Table or Fabricator.
   Arrange items in a recipe's shape (mirrored shapes work too), or tap **Fill** in the recipe book (tabs: All, Can craft,

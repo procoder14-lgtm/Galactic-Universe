@@ -252,6 +252,14 @@ R.torch = (x, y) => {
   return CLEAR;
 };
 
+R.chest_side = (x, y) => {
+  if (x === 0 || x === 15 || y === 0 || y === 15) return hex(0x4a3018);
+  if (y === 6) return hex(0x3a2410);                                        // lid seam
+  if (x >= 7 && x <= 8 && y >= 5 && y <= 8) return hex(y === 7 ? 0x8a6a20 : 0xe8c050); // latch
+  return shade(R.planks(x, y + 1), 0.82);
+};
+R.chest_top = (x, y) => (x === 0 || x === 15 || y === 0 || y === 15 ? hex(0x4a3018) : x === 1 || y === 1 ? hex(0xb08050) : shade(R.planks(y, x), 0.85));
+
 // ── Ores: clumps with a dark rim and a bright highlight pixel, set into stone ──
 const ore = (color: number, seed: number, glow = false): Px => {
   const r = rng(seed);

@@ -14,6 +14,7 @@ export * from './light.js';
 export * from './lod.js';
 export * from './creatures.js';
 export * from './combat.js';
+export * from './worldgen-structures.js';
 export * from './missions.js';
 export * from './outpost.js';
 export * from './travel.js';

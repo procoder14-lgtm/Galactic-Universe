@@ -1,6 +1,7 @@
 import { Block, CHUNK_SIZE, CHUNK_VOLUME, PLANETS, SEA_LEVEL, WORLD_HEIGHT, type PlanetId } from '@galactic/shared';
 import { blockIndex } from './chunk.js';
 import { SimplexNoise, hash3 } from './noise.js';
+import { inStructure, placeStructures, structuresNearChunk } from './worldgen-structures.js';
 
 /**
  * Deterministic terrain generator. Given the same seed + planet, client and server produce
@@ -90,6 +91,7 @@ export class TerrainGenerator {
 
     if (p.treeChance > 0) this.placeTrees(out, cx, cz);
     this.placeFlora(out, cx, cz);
+    placeStructures(out, cx, cz, this.seed, this.planetId, (x, z) => this.heightAt(x, z));
     return out;
   }
 
@@ -98,11 +100,13 @@ export class TerrainGenerator {
     const p = this.planet;
     const ox = cx * CHUNK_SIZE;
     const oz = cz * CHUNK_SIZE;
+    const sites = structuresNearChunk(this.seed, this.planetId, cx, cz, (x, z) => this.heightAt(x, z));
     for (let tz = -2; tz < CHUNK_SIZE + 2; tz++) {
       for (let tx = -2; tx < CHUNK_SIZE + 2; tx++) {
         const x = ox + tx;
         const z = oz + tz;
         if (hash3(this.seed ^ 0x7f4a7c15, x, 0, z) > p.treeChance) continue;
+        if (sites.length && inStructure(sites, x, z)) continue;
         const h = this.heightAt(x, z);
         if (h <= SEA_LEVEL + 1) continue;
         const trunk = 4 + Math.floor(hash3(this.seed, x, 1, z) * 3);
@@ -172,9 +176,11 @@ export class TerrainGenerator {
       out[idx] = id;
     };
     const M = 5; // margin: largest feature radius
+    const sites = structuresNearChunk(this.seed, this.planetId, cx, cz, (x, z) => this.heightAt(x, z));
     for (let tz = -M; tz < CHUNK_SIZE + M; tz++)
       for (let tx = -M; tx < CHUNK_SIZE + M; tx++) {
         const x = ox + tx, z = oz + tz;
+        if (sites.length && inStructure(sites, x, z, 4)) continue;
         const r = hash3(this.seed ^ 0x2545f491, x, 7, z);
         const r2 = hash3(this.seed ^ 0x68e31da4, x, 3, z);
         if (p.id === 'umbra') {

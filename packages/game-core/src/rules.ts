@@ -4,6 +4,7 @@ import { aabbIntersectsBlock } from './physics.js';
 import { hash3 } from './noise.js';
 import type { GameMode } from './survival.js';
 import type { World } from './world.js';
+import { chestLoot } from './worldgen-structures.js';
 
 /**
  * Authoritative gameplay rules shared by single-player and the multiplayer server.
@@ -42,6 +43,7 @@ export function dropsFor(block: number, x: number, y: number, z: number): { item
     const r = hash3(11, x, y, z);
     return [{ item: 'energy_cell', count: 2 }, { item: 'plasteel', count: 1 + (r < 0.5 ? 1 : 0) }, ...(r < 0.35 ? [{ item: 'neuro_core', count: 1 }] : []), ...(r < 0.08 ? [{ item: 'rift_shard', count: 1 }] : [])];
   }
+  if (block === Block.Chest) return chestLoot(x, y, z);
   if (block === Block.Wheat) return [{ item: 'wheat', count: 1 }, { item: 'seeds', count: 1 + (hash3(3, x, y, z) < 0.5 ? 1 : 0) }];
   const item = def.drop ?? itemIdForBlock(block);
   return item ? [{ item, count: 1 }] : [];

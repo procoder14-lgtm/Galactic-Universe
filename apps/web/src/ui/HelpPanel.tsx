@@ -60,6 +60,8 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
             <li>Till grass with a hoe, plant seeds, harvest wheat, bake bread.</li>
             <li>Scuttlers hunt at night on hostile worlds. Build shelter, place <b>torches</b> (coal on a stick) and Star Lamps. Holding a torch, lamp or photon saber lights the area around you.</li>
             <li>Health regenerates while you are well fed.</li>
+            <li>Explore! Cabins, villages, watchtowers, ruins, pyramids, crashed ships, shrines, igloos and buried dungeons (look for a torch on a stone cairn) hide <b>loot chests</b> — break them to loot.</li>
+            <li>Switch between <b>Survival</b> and <b>Creative</b> any time from the pause menu (single-player).</li>
             <li>Talk to Quartermaster Vex at the outpost for missions, trade and Operations.</li>
             <li>Shields absorb damage and recharge after 3 s out of combat. Abilities use energy.</li>
             <li>Brutes telegraph their charge (core flashes): dash aside, then hit them while stunned for double damage.</li>

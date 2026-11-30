@@ -249,3 +249,40 @@ describe('v0.6: shaped crafting, taming, companions, pellets', async () => {
     expect(B.Workbench).toBe(41);
   });
 });
+
+describe('v0.7: natural structures', async () => {
+  const { Block: B, CHUNK_SIZE: CS } = await import('@galactic/shared');
+  const { TerrainGenerator, regionStructure, chestLoot } = await import('./index.js');
+
+  it('each planet places a mix of structures deterministically, with loot chests', () => {
+    for (const planet of ['verdania', 'rubra', 'umbra', 'glacius'] as const) {
+      const gen = new TerrainGenerator(777, planet);
+      const h = (x: number, z: number) => gen.heightAt(x, z);
+      const kinds = new Set<string>();
+      let site = null as ReturnType<typeof regionStructure>;
+      for (let rx = -6; rx <= 6; rx++) for (let rz = -6; rz <= 6; rz++) {
+        const st = regionStructure(777, planet, rx, rz, h);
+        if (st) { kinds.add(st.kind); if (!site && st.kind !== 'dungeon') site = st; }
+      }
+      expect(kinds.size, planet).toBeGreaterThanOrEqual(3);
+      expect(regionStructure(777, planet, 2, 3, h)).toEqual(regionStructure(777, planet, 2, 3, h));
+      // The chunk under the site contains built blocks (chest or walls).
+      const cx = Math.floor(site!.x / CS), cz = Math.floor(site!.z / CS);
+      let built = 0;
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        const blocks = gen.generate(cx + dx, cz + dz);
+        for (const b of blocks) if (b === B.Chest || b === B.Planks || b === B.MetalPlate || b === B.Torch || b === B.Cobble || b === B.RedRock && planet === 'rubra' || b === B.Basalt && planet === 'umbra') built++;
+      }
+      expect(built, `${planet} ${site!.kind}`).toBeGreaterThan(5);
+    }
+    // Spawn stays clear.
+    const gen = new TerrainGenerator(777, 'verdania');
+    expect(regionStructure(777, 'verdania', 0, 0, (x, z) => gen.heightAt(x, z))).toBeNull();
+  });
+
+  it('chests give stable loot', () => {
+    const a = chestLoot(10, 40, -3);
+    expect(a.length).toBeGreaterThanOrEqual(4);
+    expect(chestLoot(10, 40, -3)).toEqual(a);
+  });
+});

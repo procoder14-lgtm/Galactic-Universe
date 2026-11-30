@@ -535,6 +535,22 @@ export class Game {
     } else this.toast('Missing materials' + (r.station && !this.isNearStation() ? ' (needs a Fabricator nearby)' : r.bench ? ' (needs a Crafting Table nearby)' : ''), 'warn');
   }
 
+  /** Switch between Survival and Creative (single-player only; the server decides in multiplayer). */
+  setMode(mode: GameMode) {
+    if (this.opts.net || mode === this.mode) return;
+    this.mode = mode;
+    if (mode === 'survival') {
+      this.flying = false;
+      this.vitals.health = Math.max(this.vitals.health, 1);
+    } else {
+      this.vitals = newVitals();
+      if (this.hud.dead) { this.hud.dead = false; }
+    }
+    this.toast(mode === 'creative' ? 'Creative mode — unlimited blocks, instant breaking, double-jump to fly' : 'Survival mode — health, hunger and crafting matter again', 'good');
+    this.refreshHud();
+    this.saveNow();
+  }
+
   /** Creative mode: spawn any item into the selected slot. */
   creativeGive(item: string) {
     if (this.mode !== 'creative') return;
