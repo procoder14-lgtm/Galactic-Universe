@@ -1,8 +1,8 @@
 {
   "name": "galactic-universe",
   "private": true,
-  "version": "0.1.0",
-  "description": "GALACTIC UNIVERSE \u2014 browser-based voxel sandbox across a connected galaxy",
+  "version": "0.2.0",
+  "description": "GALACTIC UNIVERSE — browser-based voxel sandbox across a connected galaxy",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@10.28.0",

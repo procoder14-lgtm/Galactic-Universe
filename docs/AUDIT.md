@@ -32,3 +32,18 @@ nothing has been tested on a real iPad yet.
 ## 4. Next to develop (roadmap order)
 1. iPad fixes above → 2. Postgres (Neon) persistence + accounts/friends → 3. Cave lighting → 4. LOD →
 5. Multiplayer farming & creatures → 6. Weapons, NPCs, missions, trading → 7. Spacecraft & stations.
+
+## Resolution (end of session 2)
+| # | Status |
+|---|--------|
+| B1 hotbar under touch layer | ✅ fixed; covered by e2e "touch: hotbar taps…" |
+| B2 iOS zoom gestures | ✅ handlers added (gesturestart/dblclick/touchmove) — **needs real-iPad confirmation** |
+| B3 frozen after backgrounding | ✅ fixed (pause menu opens) |
+| B4 third-person targeting | ✅ fixed (camera ray, reach measured from the eye) |
+| B5 main-thread spawn generation | ✅ fixed (height-function search) + settle-into-clear-space |
+| B6 multiplayer data loss on sleep | ✅ fixed (Postgres/Neon write-through; crash-tested) |
+| B7 multiplayer farming/creatures | ✅ implemented server-side |
+| Found during work: `Inventory.load` resizing | ✅ fixed (caught by a mission test) |
+| Found during work: starship wedged on slopes | ✅ fixed (deploy on highest ground + headroom) |
+
+Still open: real-device Safari/WebKit behaviour (cannot be tested here), missions/NPCs/ships in multiplayer.

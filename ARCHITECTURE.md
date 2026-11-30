@@ -3,59 +3,97 @@
 ```
 apps/
   web/       React + Vite PWA client: renderer (Three.js, WebGL 2), input, UI, IndexedDB, worker pool
-  server/    Node WebSocket server: authoritative rooms, validation, JSON persistence
+  server/    Node WebSocket + HTTP server: authoritative rooms, accounts/friends API, Postgres/file storage
 packages/
-  shared/    Pure data: block/item/recipe/planet definitions, constants, network protocol types
-  game-core/ Pure simulation (no DOM, no Three.js): noise, terrain, chunks, world+edits, greedy mesher,
-             physics, raycast, inventory, crafting, survival, gameplay rules, save format + migrations
+  shared/    Pure data: blocks, items, recipes, planets/station, constants, network protocol types
+  game-core/ Pure simulation (no DOM, no Three.js): noise, terrain, station, chunks, world+edits, greedy mesher,
+             lighting, LOD tiles, physics, raycast, inventory, crafting, survival, combat, creature AI,
+             missions/trader, outpost, space travel, gameplay rules, save format + migrations
 ```
 
-**Decision — fewer packages than the initial sketch.** The brief suggested ~14 packages (voxel, terrain, physics,
-inventory…). Those concerns are separate *modules* inside `game-core` instead, because they share hot-path data
-and splitting them now would add build plumbing without benefit. Split out when a module gains its own consumers.
+**Decision — fewer packages than the initial sketch.** Concerns are modules inside `game-core` (they share hot-path
+data); split them out when a module gains its own consumers.
 
-## The shared-simulation principle
-`game-core` runs unchanged in the browser, in Web Workers and on the server. `rules.ts` (`tryBreak`, `tryPlace`,
-`growCrops`) and `crafting.ts` are the single source of truth: single-player calls them directly; in multiplayer the
-client calls them for instant feedback (prediction) and sends a request; the server calls the **same functions** to
-validate and broadcasts the result, or sends `reject` + the true block/inventory to roll the client back.
+**Decision — no Rapier.** Player, creatures and the starship use the same small voxel AABB collider
+(`physics.ts`): deterministic, server-friendly and ~0 KB extra. Rapier's WASM (~1.4 MB) would add download and
+memory on a 4 GB iPad for no gameplay we need yet. Revisit only for true rigid-body physics.
+
+## Shared simulation
+`game-core` runs unchanged in the browser, in Web Workers and on the server. Single-player calls the rule
+functions directly; in multiplayer the client predicts with the same functions and the server re-runs them to
+validate (`rules.ts`, `crafting.ts`, `combat.ts`, `creatures.ts`, `survival.ts`).
 
 ## Voxel engine
-- **Chunks:** 16×16 columns × 96 high, 1 byte/block (24 KB per chunk). Index `x + z*16 + y*256`.
-- **Terrain:** seeded simplex fBm height + per-planet palettes, 3D-noise caves, hashed ores, cross-border trees.
-  Deterministic → terrain is never saved or sent over the network; only **edits** are (`chunkKey → [index, id…]`).
-- **Streaming:** `ChunkManager` requests chunks nearest-first within the preset radius (+1 ring for borders),
-  unloads beyond radius+2, keeps a bounded number of jobs in flight per worker.
-- **Meshing:** in workers. The main thread copies an 18×18×98 padded volume (chunk + neighbour border) and
-  transfers it; the worker returns typed arrays (transferred, zero-copy). Greedy meshing merges faces with equal
-  block id *and* equal per-vertex AO; three buckets: opaque (Lambert), translucent (water/glass/ice), emissive (lamps).
-- **Rendering:** vertex colours × a 16×16 procedural detail texture (≈1 KB, no texture downloads), fog-hidden
-  distance, Three.js frustum culling per chunk mesh, optional shadow map (High/Ultra).
-- **LOD:** not yet — distant terrain is limited by view distance + fog. Planned (ROADMAP).
+- **Chunks:** 16×16 columns × 96 high, 1 byte/block (24 KB). Index `x + z*16 + y*256`.
+- **Terrain:** seeded simplex fBm + per-planet palettes, caves, ores, trees. Deterministic → only **edits** are
+  saved/sent. Each planet of a world gets its own seed (`travel.ts → planetSeed`); the home planet keeps the original.
+- **Helios Station:** `generateStation()` — a procedural deck/dome/landing pad around the origin, vacuum elsewhere.
+- **Streaming:** `ChunkManager` generates nearest-first within the preset radius (+1 ring), unloads beyond +2.
+- **Meshing (worker):** the main thread copies a 48×48×96 region (3×3 chunks) and transfers it. The worker computes
+  **light** (`light.ts`): sunlight straight down columns then flood-filled sideways/down (−1 per block, leaves/water/
+  ice −2); block light flood-filled from Star Lamps (15) and crystal ore (7). The **greedy mesher** merges faces
+  only when block id, AO *and* per-vertex light match, and emits smooth per-vertex `[sky, block]` light.
+  Measured: ~45 ms per chunk (region + light + mesh) on a desktop CPU core, off the main thread.
+- **Shading:** Lambert + vertex colours × a 1 KB detail texture. `lighting.ts` patches the shader:
+  `colour = sceneLight × skyLight + albedo × blockLight × warm`, with a small floor so caves stay readable.
+  Day/night scales the scene lights; lamps are unaffected.
+- **Edits re-light neighbours:** an edit marks every chunk within 14 blocks dirty (nearest re-meshed first).
+- **LOD (`lod.ts`):** 128-block heightfield tiles (sample step 8 on Low/Medium, 4 on High/Ultra) built in the
+  worker from the same height function; out to 192/288/384/512 blocks per preset. The LOD shader discards fragments
+  inside the chunk-meshed square, so detailed and coarse terrain never overlap. ~16 tiles ≈ 9 extra draw calls on Low.
+  Fog moves out to the LOD radius. Disabled on the station; can be toggled in Settings.
 
 ## Performance strategy (low-end first)
-Presets in `apps/web/src/game/quality.ts`. Auto-detection picks **Low** for iPad/iPhone, touch devices, ≤4 cores,
-≤4 GB RAM or software GPUs. Low = 3-chunk radius, pixel ratio ≤1, no shadows/clouds, 30 FPS cap, 1 worker.
-`DynamicResolution` lowers render scale (to 50%) when FPS drops below 90% of target and raises it when there is headroom.
-Particles use a fixed pool; no per-frame allocations in the hot loop. Pausing drops rendering to 4 FPS.
-Measured in CI-like headless Chromium on Low: ~81 chunks resident, ~100k triangles, ~41 draw calls; world ready in ~1.2 s.
+Presets in `quality.ts`; auto-detect picks **Low** for iPad/iPhone/touch, ≤4 cores, ≤4 GB or software GPUs
+(Low: 3-chunk radius + 192-block LOD, pixel ratio ≤1, no shadows/clouds, 30 FPS cap, 2 workers).
+`DynamicResolution` scales render resolution to hold the target FPS. Pooled particles; no per-frame allocation in
+hot loops; paused game renders at 4 FPS. Emulated-iPad measurement (CPU renderer): playable in ~1.5 s, ~17 MB JS
+heap, 81 chunks + 16 LOD tiles in ~38 draw calls, ~255 KB downloaded.
+
+## Creatures & combat
+`CreatureSim` (game-core) is one AI for both modes. States: idle/wander/chase/attack/flee/retreat. Hostiles need
+**line of sight** (voxel raycast) within their sight range, remember the last-seen position, **alert their pack**,
+stalkers **flank**, wounded hostiles **retreat**, grazers flee, everyone avoids cliffs and water. Kinds: grazer,
+scuttler, stalker (night), warden (boss). Single-player runs the sim locally; in multiplayer the server runs it and
+broadcasts compact snapshots (`[id, kind, x, y, z, yaw, hurt]`) at 10 Hz; the client only renders/interpolates
+(`apps/web/src/game/creatures.ts`). Melee and blaster shots are validated server-side (ownership, reach/line of
+fire, cooldown, ammo).
+
+## Missions, NPCs and trading
+`missions.ts`: data-driven missions (collect/craft/kill/mine/harvest/place objectives, prerequisites, rewards,
+optional boss), credits, and the trader price list. All-or-nothing hand-in with a dry run so full inventories never
+lose items. `outpost.ts` stamps the starter outpost into a new world as ordinary edits. Quartermaster Vex is a
+client-side NPC (single-player). Player-to-player trading is server-side (`room.ts`): offers are validated, then both
+inventories are swapped atomically after a dry run; nothing can be duplicated or lost.
+
+## Space travel
+The starship is an item → a parked vehicle (`save.ship`). Flight uses the shared collider with arcade handling
+(steer by looking, climb/descend, speed caps). Above y≈118 the **star map** opens; a jump costs 2 energy cells.
+`travelSave()` moves the current planet's edits/crops/outpost/landing into `save.otherPlanets` and restores the
+destination's, then the app restarts the engine with the new save (same world id). Single-player only for now.
 
 ## Networking
-JSON over WebSocket (`packages/shared/src/protocol.ts`), versioned by `PROTOCOL_VERSION`.
-Server: 10 Hz player snapshots; client sends movement at 10 Hz. Validation: reach distance, block existence,
-inventory ownership, "don't place inside a player", attachment, movement speed (teleports corrected),
-token-bucket edit rate limit (12/s), message flood limit (40/s), 4 KB max message, name/chat sanitising,
-optional origin allow-list, max 8 players/room, max rooms. Rooms persist edits + per-name inventories to JSON
-with atomic rename; chunks with no nearby players are freed from memory.
-Not yet: accounts/authentication (names are not identities), server-side survival stats, creatures in MP.
+JSON over WebSocket (`protocol.ts`, `PROTOCOL_VERSION` 2). Server: 10 Hz player + creature snapshots; client sends
+movement at 10 Hz. Validation: reach, block existence, inventory ownership, placement rules, movement speed,
+weapon ownership/cooldown/ammo, trade contents. Limits: 12 edits/s token bucket, 40 msgs/s, 4 KB messages,
+8 players/room, max rooms, sanitised names/chat, optional origin allow-list, 25 s ping/pong keep-alive.
+Server-authoritative survival in multiplayer: health/hunger, death/respawn, day/night, farming/crop growth.
 
-## Persistence
-`WorldSave` v2 (`game-core/src/save.ts`). `migrateSave` upgrades any older version step by step and refuses newer
-ones. When a save is migrated on load, the original is copied to the `backups` store first, so upgrades can never
-destroy data. Writes are serialised; autosave every 30 s, on pause, tab hide and pagehide. Worlds can be exported to
-/imported from `.galactic.json` files. Settings live in localStorage. The app requests persistent storage.
+## Accounts & persistence (server)
+`store.ts`: one interface, two backends — **PgStore** (PostgreSQL/Neon; numbered migrations in a transaction,
+3-connection pool) and **FileStore** (atomic JSON file, development). Tables: accounts, sessions, rooms (seed,
+planet, JSON state: crops/time), chunk_edits (per chunk, upserted), players (per account per room: inventory,
+position, vitals), friendships. **Write-through:** every 5 s the server flushes dirty chunks + online players' records,
+plus on leave and on SIGTERM/SIGINT; no queries when a room is empty (lets Neon scale to zero).
+`auth.ts`: scrypt password hashes, random 32-byte session tokens stored only as SHA-256, 30-day expiry, per-IP
+login rate limit, CORS restricted to `ALLOWED_ORIGINS`. Guests can play (labelled "·guest", not persisted).
+
+## Client persistence
+`WorldSave` v3 (`save.ts`): v1→v2→v3 migrations; the pre-migration copy is kept in the `backups` store. Serialised
+writes; autosave every 30 s and on pause/hide/pagehide; export/import `.galactic.json`. Settings in localStorage;
+the multiplayer session token in localStorage. The app requests persistent storage.
 
 ## PWA
-`vite-plugin-pwa` (Workbox `generateSW`), `registerType: prompt` → the player chooses when to update (never mid-game
-by surprise). Precaches only the app shell and game code (~1.1 MB). WebSocket/API paths are excluded from navigation
-fallback and never cached. Manifest: standalone, any orientation, maskable icons, Apple touch icon, safe-area CSS.
+`vite-plugin-pwa` (Workbox `generateSW`, `registerType: prompt`): app shell + game code precached (~1.2 MB raw);
+WebSocket/API paths never cached. Standalone manifest, maskable + Apple touch icons, safe-area CSS, iOS
+pinch/double-tap zoom blocked in game, menus still scroll.

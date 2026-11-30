@@ -53,6 +53,13 @@ On the same Wi-Fi, your iPad can open `http://<your-mac-ip>:5173` (Vite prints t
 *Note:* service workers/PWA install need HTTPS, so **install-to-home-screen only works on the deployed
 site** (or `localhost`), not via a LAN IP. Gameplay itself works over the LAN URL.
 
+## 4b. (Optional) Local PostgreSQL for multiplayer persistence tests
+
+Without `DATABASE_URL` the server stores everything in `apps/server/data/galactic-db.json` — fine for development.
+To run the PostgreSQL tests locally (free): `brew install postgresql@16 && brew services start postgresql@16`,
+`createdb galactic_test`, then `TEST_DATABASE_URL=postgres://localhost/galactic_test pnpm test`.
+(Homebrew itself: https://brew.sh — optional; skip this section if you don't want it.)
+
 ## 5. Install on iPad (from the deployed HTTPS site)
 
 1. Open GALACTIC UNIVERSE in **Safari**.
