@@ -85,6 +85,17 @@ describe('authoritative room', () => {
     expect(room2.world.planet).toBe('verdania');
   });
 
+  it('crafts server-side using the shared recipe rules', () => {
+    const room = new Room('test', 123, 'verdania', undefined, clock);
+    const a = fakeConn();
+    const pa = room.join(a, 'Crafter', PROTOCOL_VERSION)!;
+    pa.inventory.add('log', 1);
+    room.handle(pa.id, { t: 'craft', recipe: 'planks', seq: 1 });
+    expect(pa.inventory.count('planks')).toBe(36);
+    room.handle(pa.id, { t: 'craft', recipe: 'iron_pick', seq: 2 });
+    expect(a.sent.some((m) => m.t === 'reject' && m.seq === 2)).toBe(true);
+  });
+
   it('sanitises names and junk messages', () => {
     expect(sanitizeName('<script>alert(1)</script>')).toBe('scriptalert1scri');
     expect(sanitizeName('')).toBe('Explorer');

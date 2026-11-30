@@ -2,7 +2,8 @@ import {
   CHUNK_SIZE, MAX_PLAYERS_PER_ROOM, PLAYER, PROTOCOL_VERSION,
   type ClientMessage, type PlanetId, type PlayerState, type ServerMessage, type Vec3,
 } from '@galactic/shared';
-import { Inventory, World, tryBreak, tryPlace, worldToChunk, type ActorState } from '@galactic/game-core';
+import { Block, RECIPES, itemDef } from '@galactic/shared';
+import { Inventory, World, craft, tryBreak, tryPlace, worldToChunk, type ActorState } from '@galactic/game-core';
 
 export interface Connection {
   send(msg: ServerMessage): void;
@@ -119,6 +120,18 @@ export class Room {
       case 'move': return this.handleMove(p, msg);
       case 'break': return this.handleBreak(p, msg);
       case 'place': return this.handlePlace(p, msg);
+      case 'craft': {
+        const r = RECIPES.find((x) => x.id === msg.recipe);
+        if (!r || !craft(p.inventory, r, this.nearStation(p))) p.conn.send({ t: 'reject', seq: msg.seq, reason: 'cannot craft' });
+        p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
+        return;
+      }
+      case 'eat': {
+        const s = p.inventory.slots[msg.slot];
+        if (s && itemDef(s.item)?.food) p.inventory.removeFromSlot(msg.slot, 1);
+        p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
+        return;
+      }
       case 'chat': {
         const text = String(msg.text ?? '').replace(/[\u0000-\u001f]/g, '').slice(0, 200).trim();
         if (text) this.broadcast({ t: 'chat', from: p.name, text });
@@ -194,6 +207,14 @@ export class Room {
     p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
   }
 
+  private nearStation(p: ServerPlayer): boolean {
+    const bx = Math.floor(p.pos.x), by = Math.floor(p.pos.y), bz = Math.floor(p.pos.z);
+    for (let y = by - 2; y <= by + 3; y++)
+      for (let z = bz - 4; z <= bz + 4; z++)
+        for (let x = bx - 4; x <= bx + 4; x++) if (this.world.getBlock(x, y, z) === Block.CraftingTable) return true;
+    return false;
+  }
+
   private ensureAround(pos: Vec3) {
     const cx = worldToChunk(pos.x), cz = worldToChunk(pos.z);
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) this.world.ensureChunk(cx + dx, cz + dz);
@@ -243,7 +264,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   try {
     const m = JSON.parse(raw);
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return null;
-    if (!['join', 'move', 'break', 'place', 'chat'].includes(m.t)) return null;
+    if (!['join', 'move', 'break', 'place', 'craft', 'eat', 'chat'].includes(m.t)) return null;
     return m as ClientMessage;
   } catch {
     return null;

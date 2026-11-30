@@ -16,6 +16,8 @@ export type ClientMessage =
   | { t: 'move'; pos: Vec3; yaw: number; pitch: number; seq: number }
   | { t: 'break'; x: number; y: number; z: number; seq: number }
   | { t: 'place'; x: number; y: number; z: number; item: string; seq: number }
+  | { t: 'craft'; recipe: string; seq: number }
+  | { t: 'eat'; slot: number; seq: number }
   | { t: 'chat'; text: string };
 
 export type ServerMessage =

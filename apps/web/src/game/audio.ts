@@ -1,0 +1,81 @@
+/**
+ * Procedural sound effects with the Web Audio API — no audio files to download, so the
+ * initial load stays tiny. All sounds are original synthesis.
+ */
+export type Sfx = 'dig' | 'break' | 'place' | 'step' | 'hurt' | 'eat' | 'click' | 'craft' | 'hit' | 'splash';
+
+export class AudioFx {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+  volume = 0.6;
+
+  /** Must be called from a user gesture (iOS Safari requirement). */
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(this.ctx.destination);
+      const len = this.ctx.sampleRate * 0.5;
+      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  setVolume(v: number) {
+    this.volume = v;
+    if (this.master) this.master.gain.value = v;
+  }
+
+  suspend() { void this.ctx?.suspend(); }
+
+  private noise(dur: number, freq: number, q: number, gain: number, type: BiquadFilterType = 'bandpass') {
+    if (!this.ctx || !this.master || !this.noiseBuf) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t, Math.random() * 0.3, dur);
+  }
+
+  private tone(dur: number, f0: number, f1: number, gain: number, type: OscillatorType = 'sine') {
+    if (!this.ctx || !this.master) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(this.master);
+    o.start(t);
+    o.stop(t + dur);
+  }
+
+  play(s: Sfx) {
+    if (!this.ctx || this.volume <= 0) return;
+    switch (s) {
+      case 'dig': return this.noise(0.08, 900 + Math.random() * 400, 1.2, 0.25);
+      case 'break': this.noise(0.18, 600, 0.8, 0.45); return this.tone(0.12, 220, 90, 0.15, 'triangle');
+      case 'place': return this.tone(0.09, 180, 70, 0.4, 'triangle');
+      case 'step': return this.noise(0.05, 400 + Math.random() * 200, 2, 0.08, 'lowpass');
+      case 'hurt': return this.tone(0.25, 320, 120, 0.3, 'sawtooth');
+      case 'eat': this.noise(0.1, 1500, 3, 0.2); return void setTimeout(() => this.noise(0.1, 1300, 3, 0.2), 120);
+      case 'click': return this.tone(0.04, 1200, 900, 0.12, 'square');
+      case 'craft': this.tone(0.12, 660, 880, 0.15, 'triangle'); return void setTimeout(() => this.tone(0.15, 880, 1320, 0.12, 'triangle'), 90);
+      case 'hit': return this.noise(0.1, 300, 1, 0.4, 'lowpass');
+      case 'splash': return this.noise(0.3, 700, 0.5, 0.25);
+    }
+  }
+}

@@ -1,0 +1,17 @@
+# Render Blueprint for the multiplayer server (FREE plan — never upgraded automatically).
+# Free web services sleep after 15 min idle (~1 min cold start) and have an EPHEMERAL disk:
+# room saves in DATA_DIR are lost on sleep/restart/redeploy. See DEVELOPMENT.md → Deployment.
+services:
+  - type: web
+    name: galactic-universe-server
+    runtime: node
+    plan: free
+    buildCommand: corepack enable && pnpm install --frozen-lockfile --filter @galactic/server...
+    startCommand: pnpm --filter @galactic/server start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: ALLOWED_ORIGINS
+        sync: false # set to your Cloudflare Pages URL, e.g. https://galactic-universe.pages.dev

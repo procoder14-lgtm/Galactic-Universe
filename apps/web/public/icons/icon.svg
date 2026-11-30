@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#1d2a6b"/><stop offset="0.6" stop-color="#0b1026"/><stop offset="1" stop-color="#05060f"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="0" x2="1"><stop offset="0" stop-color="#58e0ff"/><stop offset="1" stop-color="#b07cff"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <g fill="#fff" opacity="0.8">
+    <circle cx="80" cy="90" r="4"/><circle cx="420" cy="70" r="3"/><circle cx="450" cy="380" r="4"/><circle cx="70" cy="420" r="3"/><circle cx="300" cy="60" r="2"/>
+  </g>
+  <!-- voxel planet: an isometric cube -->
+  <g transform="translate(256 262)">
+    <polygon points="0,-120 104,-60 0,0 -104,-60" fill="#6fd04a"/>
+    <polygon points="-104,-60 0,0 0,120 -104,60" fill="#7c5a3a"/>
+    <polygon points="104,-60 0,0 0,120 104,60" fill="#5a4028"/>
+    <polygon points="0,-120 52,-90 0,-60 -52,-90" fill="#8ee05e"/>
+    <polygon points="0,-60 52,-30 0,0 -52,-30" fill="#5fb83a"/>
+  </g>
+  <ellipse cx="256" cy="262" rx="200" ry="56" fill="none" stroke="url(#ring)" stroke-width="18" transform="rotate(-18 256 262)" stroke-dasharray="520 120"/>
+</svg>

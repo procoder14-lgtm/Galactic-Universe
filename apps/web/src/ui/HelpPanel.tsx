@@ -1,0 +1,47 @@
+export function HelpPanel({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="panel help" role="dialog" aria-label="How to play">
+      <h2>How to play</h2>
+      <div className="cols">
+        <section>
+          <h3>Keyboard &amp; mouse</h3>
+          <dl>
+            <dt>W A S D</dt><dd>Move</dd>
+            <dt>Mouse</dt><dd>Look (click the game to capture the mouse)</dd>
+            <dt>Space</dt><dd>Jump · swim up · double-tap to fly (creative)</dd>
+            <dt>Shift</dt><dd>Sprint (uses stamina) · descend while flying</dd>
+            <dt>Left click</dt><dd>Hold to mine · attack creatures</dd>
+            <dt>Right click</dt><dd>Place block · eat · use Fabricator / hoe</dd>
+            <dt>Middle click</dt><dd>Pick block (creative)</dd>
+            <dt>1–9 / wheel</dt><dd>Select hotbar slot</dd>
+            <dt>E</dt><dd>Inventory &amp; crafting</dd>
+            <dt>V</dt><dd>First / third-person camera</dd>
+            <dt>T</dt><dd>Chat (multiplayer)</dd>
+            <dt>Esc</dt><dd>Pause</dd>
+          </dl>
+        </section>
+        <section>
+          <h3>Touch (iPad / phone)</h3>
+          <dl>
+            <dt>Left stick</dt><dd>Move (push fully to sprint)</dd>
+            <dt>Drag right side</dt><dd>Look around</dd>
+            <dt>⛏ Mine</dt><dd>Hold to mine or attack</dd>
+            <dt>▣ Place</dt><dd>Place / use / eat</dd>
+            <dt>⤒ Jump</dt><dd>Jump · double-tap to fly in creative</dd>
+            <dt>👁</dt><dd>Switch camera</dd>
+            <dt>🎒</dt><dd>Inventory &amp; crafting</dd>
+          </dl>
+          <h3>Survival tips</h3>
+          <ul>
+            <li>Punch trees for logs → craft planks → a Fabricator.</li>
+            <li>Near a Fabricator you can smelt iron and make advanced gear.</li>
+            <li>Till grass with a hoe, plant seeds, harvest wheat, bake bread.</li>
+            <li>Scuttlers hunt at night on hostile worlds. Build shelter and Star Lamps.</li>
+            <li>Health regenerates while you are well fed.</li>
+          </ul>
+        </section>
+      </div>
+      <button className="btn primary" onClick={onClose}>Got it</button>
+    </div>
+  );
+}

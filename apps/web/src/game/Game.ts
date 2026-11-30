@@ -1,0 +1,957 @@
+import * as THREE from 'three';
+import {
+  Block, PLANETS, PLAYER, RECIPES, blockDef, itemDef, itemForBlock,
+  type InventorySnapshot, type PlayerState, type ServerMessage,
+} from '@galactic/shared';
+import {
+  Inventory, World, breakTime, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
+  tickVitals, tryBreak, tryPlace, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
+} from '@galactic/game-core';
+import { ChunkManager } from './chunks';
+import { Avatar, makeNameTag } from './avatar';
+import { AudioFx } from './audio';
+import { CreatureSystem } from './creatures';
+import { Particles, Sky, Weather, makeDetailTexture } from './effects';
+import { InputState, attachKeyboardMouse } from './input';
+import { DynamicResolution, PRESETS, type QualityPreset } from './quality';
+import type { NetClient } from './net';
+
+// Stylised vertex-colour pipeline: colours are authored in sRGB and used as-is.
+THREE.ColorManagement.enabled = false;
+
+export interface Settings {
+  quality: QualityPreset;
+  sensitivity: number;
+  volume: number;
+  fov: number;
+  autoJump: boolean;
+  fpsCap30: boolean;
+  showStats: boolean;
+  invertY: boolean;
+  touchControls: 'auto' | 'on' | 'off';
+  name: string;
+  serverUrl: string;
+  uiScale: number;
+}
+
+export interface ChatLine { from: string; text: string; at: number }
+
+export interface Hud {
+  loading: boolean;
+  loadingProgress: number;
+  vitals: Vitals;
+  mode: GameMode;
+  inventory: InventorySnapshot;
+  selected: number;
+  camera: 'first' | 'third';
+  flying: boolean;
+  fps: number;
+  renderScale: number;
+  pos: [number, number, number];
+  target: string | null;
+  breakProgress: number;
+  toasts: { id: number; text: string; kind: 'info' | 'warn' | 'good' }[];
+  dead: boolean;
+  nearStation: boolean;
+  timeLabel: string;
+  weather: string;
+  stats: { chunks: number; triangles: number; drawCalls: number };
+  online: { status: string; players: number } | null;
+  chat: ChatLine[];
+  underwater: boolean;
+}
+
+interface RemotePlayer { avatar: Avatar; tag: THREE.Sprite; target: THREE.Vector3; yaw: number; pitch: number; lastPos: THREE.Vector3 }
+
+export interface GameOptions {
+  save: WorldSave;
+  settings: Settings;
+  touch: boolean;
+  net?: { client: NetClient; welcome: Extract<ServerMessage, { t: 'welcome' }> };
+  onSave?: (save: WorldSave) => void;
+  onFatal?: (message: string) => void;
+}
+
+const tmpV = new THREE.Vector3();
+const tmpV2 = new THREE.Vector3();
+
+export class Game {
+  readonly input = new InputState();
+  readonly audio = new AudioFx();
+  readonly world: World;
+  readonly inventory = new Inventory();
+  hud: Hud;
+  hudVersion = 0;
+  paused = false;
+  uiOpen = false;
+
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private chunks: ChunkManager;
+  private sun: THREE.DirectionalLight;
+  private hemi: THREE.HemisphereLight;
+  private sky: Sky;
+  private weather: Weather | null = null;
+  private particles: Particles;
+  private creatures: CreatureSystem | null = null;
+  private avatar = new Avatar();
+  private highlight: THREE.LineSegments;
+  private crack: THREE.Mesh;
+  private held: THREE.Mesh;
+  private dynRes: DynamicResolution;
+  private listeners = new Set<() => void>();
+  private detachInput: () => void;
+  private raf = 0;
+  private lastT = 0;
+  private hudT = 0;
+  private saveT = 0;
+  private cropT = 0;
+  private netT = 0;
+  private stepT = 0;
+  private swingT = 0;
+  private useCd = 0;
+  private attackCd = 0;
+  private toastId = 1;
+  private disposed = false;
+
+  private body: Body;
+  private yaw = 0;
+  private pitch = 0;
+  private vitals: Vitals;
+  private vitalsAcc = { regen: 0, starve: 0 };
+  private mode: GameMode;
+  private flying = false;
+  private lastJumpPress = 0;
+  private cameraMode: 'first' | 'third' = 'first';
+  private target: RayHit | null = null;
+  private breakKey = '';
+  private breakProgress = 0;
+  private spawn: { x: number; y: number; z: number };
+  private save: WorldSave;
+  private playTime: number;
+  private crops: Record<string, number>;
+  private gravityScale: number;
+  private remotes = new Map<string, RemotePlayer>();
+  private myId: string | null = null;
+  private wasInWater = false;
+
+  constructor(private canvas: HTMLCanvasElement, private opts: GameOptions) {
+    const { save, settings } = opts;
+    this.save = save;
+    const q = PRESETS[settings.quality];
+    const planet = PLANETS[opts.net ? opts.net.welcome.planet : save.planet];
+    this.gravityScale = planet.gravityScale;
+    this.mode = opts.net ? 'survival' : save.mode;
+    this.playTime = save.playTime;
+    this.crops = { ...save.crops };
+
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q.antialias, powerPreference: 'default', stencil: false });
+    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.maxPixelRatio));
+    this.renderer.shadowMap.enabled = q.shadows;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.dynRes = new DynamicResolution(settings.fpsCap30 ? 30 : q.targetFps, 0.5, 1);
+
+    this.camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.08, 1000);
+    const skyColor = new THREE.Color(planet.sky);
+    this.scene.background = skyColor;
+    const fogFar = q.renderDistance * 16;
+    this.scene.fog = new THREE.Fog(planet.fog, fogFar * 0.55, fogFar * 0.95);
+
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x8a8070, 1.6);
+    this.sun = new THREE.DirectionalLight(planet.sunColor, 1.6);
+    if (q.shadows) {
+      this.sun.castShadow = true;
+      this.sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+      const s = this.sun.shadow.camera;
+      s.left = s.bottom = -40; s.right = s.top = 40; s.near = 1; s.far = 200;
+      this.sun.shadow.bias = -0.0008;
+      this.sun.shadow.normalBias = 0.05;
+    }
+    this.scene.add(this.hemi, this.sun, this.sun.target);
+
+    const detail = makeDetailTexture();
+    detail.colorSpace = THREE.NoColorSpace;
+    const materials = {
+      opaque: new THREE.MeshLambertMaterial({ vertexColors: true, map: detail }),
+      translucent: new THREE.MeshLambertMaterial({ vertexColors: true, map: detail, transparent: true, opacity: 0.62, depthWrite: false }),
+      emissive: new THREE.MeshBasicMaterial({ vertexColors: true, map: detail }),
+    };
+
+    this.world = new World(opts.net ? opts.net.welcome.seed : save.seed, planet.id);
+    if (opts.net) {
+      for (const [x, y, z, id] of opts.net.welcome.edits) this.applyRemoteEditToEdits(x, y, z, id);
+      this.inventory.load(opts.net.welcome.inventory);
+      this.myId = opts.net.welcome.id;
+    } else {
+      this.world.importEdits(save.edits);
+      this.inventory.load(save.player.inventory);
+      this.inventory.selected = save.player.selected ?? 0;
+    }
+    this.chunks = new ChunkManager(this.world, materials, q.renderDistance, Math.min(q.workers, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)), q.shadows);
+    this.scene.add(this.chunks.group);
+
+    this.sky = new Sky(skyColor.clone(), q.clouds, q.stars);
+    this.scene.add(this.sky.stars, this.sky.clouds);
+    if (q.weather && (planet.id === 'verdania' || planet.id === 'glacius')) {
+      this.weather = new Weather(q.particles * 6, planet.id === 'glacius');
+      this.scene.add(this.weather.points);
+    }
+    this.particles = new Particles(q.particles * 2);
+    this.scene.add(this.particles.points);
+    if (!opts.net && q.creatures > 0) {
+      this.creatures = new CreatureSystem(this.world, planet.id, q.creatures);
+      this.scene.add(this.creatures.group);
+    }
+
+    const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004));
+    this.highlight = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6 }));
+    this.highlight.visible = false;
+    this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.01, 1.01, 1.01), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false }));
+    this.crack.visible = false;
+    this.scene.add(this.highlight, this.crack);
+
+    this.held = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    this.held.position.set(0.36, -0.32, -0.55);
+    this.camera.add(this.held);
+    this.scene.add(this.camera);
+    this.avatar.root.visible = false;
+    this.scene.add(this.avatar.root);
+
+    // Player state
+    this.vitals = opts.net ? newVitals() : { ...save.player.vitals };
+    const p = opts.net ? undefined : save.player.pos;
+    const hasPos = p && p.every((n) => Number.isFinite(n));
+    this.spawn = opts.net ? { ...opts.net.welcome.players.find((pl) => pl.id === this.myId)!.pos } : this.world.findSpawn();
+    const start = hasPos ? { x: p![0], y: p![1], z: p![2] } : this.spawn;
+    this.body = { x: start.x, y: start.y, z: start.z, vx: 0, vy: 0, vz: 0, onGround: false };
+    this.yaw = opts.net ? 0 : save.player.yaw;
+    this.pitch = opts.net ? 0 : save.player.pitch;
+    if (opts.net) for (const pl of opts.net.welcome.players) if (pl.id !== this.myId) this.addRemote(pl);
+
+    this.hud = {
+      loading: true, loadingProgress: 0, vitals: { ...this.vitals }, mode: this.mode, inventory: this.inventory.snapshot(),
+      selected: this.inventory.selected, camera: 'first', flying: false, fps: 0, renderScale: 1, pos: [0, 0, 0], target: null,
+      breakProgress: 0, toasts: [], dead: false, nearStation: false, timeLabel: '', weather: 'Clear',
+      stats: { chunks: 0, triangles: 0, drawCalls: 0 }, online: opts.net ? { status: 'connected', players: this.remotes.size + 1 } : null,
+      chat: [], underwater: false,
+    };
+
+    this.detachInput = attachKeyboardMouse(canvas, this.input, {
+      onAction: (a) => this.action(a),
+      isPlaying: () => !this.paused && !this.uiOpen && !this.hud.dead,
+      sensitivity: () => this.opts.settings.sensitivity,
+    });
+    if (opts.net) this.bindNet(opts.net.client);
+
+    canvas.addEventListener('webglcontextlost', this.onContextLost, false);
+    window.addEventListener('resize', this.onResize);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    window.addEventListener('pagehide', this.onPageHide);
+    this.onResize();
+    this.audio.setVolume(settings.volume);
+    if (new URLSearchParams(location.search).has('debug')) (window as unknown as { __game: Game }).__game = this;
+  }
+
+  // ───────────────────────── lifecycle ─────────────────────────
+
+  start() {
+    this.lastT = performance.now();
+    const loop = (t: number) => {
+      if (this.disposed) return;
+      this.raf = requestAnimationFrame(loop);
+      const capped = this.opts.settings.fpsCap30 || this.paused;
+      const minFrame = this.paused ? 250 : capped ? 1000 / 31 : 0;
+      if (t - this.lastT < minFrame) return;
+      const dt = Math.min(0.1, (t - this.lastT) / 1000);
+      this.lastT = t;
+      try {
+        this.frame(dt);
+      } catch (e) {
+        console.error(e);
+        this.opts.onFatal?.(e instanceof Error ? e.message : String(e));
+        this.dispose();
+      }
+    };
+    this.raf = requestAnimationFrame(loop);
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.detachInput();
+    // The network client is owned by the App session (closed on quit), not by the engine.
+    this.opts.net && (this.opts.net.client.onMessage = this.opts.net.client.onStatus = undefined);
+    this.chunks.dispose();
+    this.creatures?.dispose();
+    this.avatar.dispose();
+    for (const r of this.remotes.values()) r.avatar.dispose();
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    window.removeEventListener('resize', this.onResize);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    window.removeEventListener('pagehide', this.onPageHide);
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+    this.renderer.dispose();
+    this.audio.suspend();
+  }
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+
+  private emit() {
+    this.hudVersion++;
+    for (const l of this.listeners) l();
+  }
+
+  private onResize = () => {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  };
+
+  private onVisibility = () => {
+    if (document.hidden) {
+      this.saveNow();
+      if (!this.opts.net) this.setPaused(true);
+      this.input.reset();
+    }
+  };
+
+  private onPageHide = () => this.saveNow();
+
+  private onContextLost = (e: Event) => {
+    e.preventDefault();
+    this.saveNow();
+    this.opts.onFatal?.('The graphics device was reset (this can happen on low-memory devices). Your world was saved — please reopen it, and consider the Low graphics preset.');
+  };
+
+  setPaused(p: boolean) {
+    if (this.opts.net && p) { this.paused = false; this.uiOpen = true; this.emit(); return; }
+    this.paused = p;
+    if (p) { this.input.reset(); this.saveNow(); if (document.pointerLockElement === this.canvas) document.exitPointerLock(); }
+    this.emit();
+  }
+
+  setUiOpen(open: boolean) {
+    this.uiOpen = open;
+    if (open) { this.input.reset(); if (document.pointerLockElement === this.canvas) document.exitPointerLock(); }
+    this.emit();
+  }
+
+  requestLock() {
+    if (!this.opts.touch) this.canvas.requestPointerLock?.();
+    this.audio.unlock();
+  }
+
+  updateSettings(s: Settings) {
+    const q = PRESETS[s.quality];
+    this.opts.settings = s;
+    this.camera.fov = s.fov;
+    this.camera.updateProjectionMatrix();
+    this.audio.setVolume(s.volume);
+    this.chunks.setRadius(q.renderDistance);
+    const fogFar = q.renderDistance * 16;
+    (this.scene.fog as THREE.Fog).near = fogFar * 0.55;
+    (this.scene.fog as THREE.Fog).far = fogFar * 0.95;
+    this.dynRes.target = s.fpsCap30 ? 30 : q.targetFps;
+    this.dynRes.max = 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.maxPixelRatio) * this.dynRes.scale);
+    if (this.creatures) this.creatures.max = q.creatures;
+  }
+
+  // ───────────────────────── actions from UI / keys ─────────────────────────
+
+  action(a: string) {
+    if (a.startsWith('slot')) { this.selectSlot(Number(a.slice(4))); return; }
+    switch (a) {
+      case 'camera': this.cameraMode = this.cameraMode === 'first' ? 'third' : 'first'; this.hud.camera = this.cameraMode; this.emit(); break;
+      case 'fly': if (this.mode === 'creative') { this.flying = !this.flying; this.toast(this.flying ? 'Flight on' : 'Flight off'); } break;
+      case 'jump': this.input.pressed.add('jump'); break;
+      case 'unlocked': if (!this.uiOpen && !this.paused && !this.hud.dead) this.uiAction?.('pause'); break;
+      default: this.uiAction?.(a);
+    }
+  }
+
+  /** Set by the React layer for UI-level actions (inventory, pause, chat, help). */
+  uiAction?: (a: string) => void;
+
+  selectSlot(i: number) {
+    this.inventory.selected = ((i % 9) + 9) % 9;
+    this.hud.selected = this.inventory.selected;
+    this.audio.play('click');
+    this.emit();
+  }
+
+  swapSlots(a: number, b: number) {
+    this.inventory.swap(a, b);
+    this.syncInventory();
+  }
+
+  craftRecipe(id: string) {
+    const r = RECIPES.find((x) => x.id === id);
+    if (!r) return;
+    if (this.opts.net) {
+      // Server is authoritative: it validates and replies with the new inventory.
+      this.opts.net.client.send({ t: 'craft', recipe: id, seq: this.opts.net.client.seq++ });
+      this.audio.play('craft');
+      return;
+    }
+    if (craft(this.inventory, r, this.isNearStation())) {
+      this.audio.play('craft');
+      this.toast(`Crafted ${r.output.count}× ${itemDef(r.output.item)?.name}`, 'good');
+      this.syncInventory();
+    } else this.toast('Missing materials' + (r.station && !this.isNearStation() ? ' (needs a Fabricator nearby)' : ''), 'warn');
+  }
+
+  /** Creative mode: spawn any item into the selected slot. */
+  creativeGive(item: string) {
+    if (this.mode !== 'creative') return;
+    const def = itemDef(item);
+    if (!def) return;
+    this.inventory.slots[this.inventory.selected] = { item, count: def.stack };
+    this.syncInventory();
+  }
+
+  respawn() {
+    this.vitals = newVitals();
+    this.body.x = this.spawn.x; this.body.y = this.spawn.y + 1; this.body.z = this.spawn.z;
+    this.body.vx = this.body.vy = this.body.vz = 0;
+    this.hud.dead = false;
+    this.emit();
+  }
+
+  private toast(text: string, kind: 'info' | 'warn' | 'good' = 'info') {
+    const id = this.toastId++;
+    this.hud.toasts = [...this.hud.toasts.slice(-3), { id, text, kind }];
+    this.emit();
+    setTimeout(() => {
+      this.hud.toasts = this.hud.toasts.filter((t) => t.id !== id);
+      this.emit();
+    }, 2600);
+  }
+
+  private syncInventory() {
+    this.hud.inventory = this.inventory.snapshot();
+    this.hud.selected = this.inventory.selected;
+    this.emit();
+  }
+
+  sendChat(text: string) {
+    this.opts.net?.client.send({ t: 'chat', text });
+  }
+
+  // ───────────────────────── persistence ─────────────────────────
+
+  buildSave(): WorldSave {
+    return {
+      ...this.save,
+      mode: this.mode,
+      updatedAt: Date.now(),
+      playTime: this.playTime,
+      player: {
+        pos: [this.body.x, this.body.y, this.body.z], yaw: this.yaw, pitch: this.pitch, vitals: { ...this.vitals },
+        inventory: this.inventory.snapshot(), selected: this.inventory.selected,
+      },
+      edits: this.world.exportEdits(),
+      crops: { ...this.crops },
+    };
+  }
+
+  saveNow() {
+    if (this.opts.net || this.hud.loading || this.disposed) return;
+    this.opts.onSave?.(this.buildSave());
+  }
+
+  // ───────────────────────── multiplayer ─────────────────────────
+
+  private applyRemoteEditToEdits(x: number, y: number, z: number, id: number) {
+    // Before chunks exist, record edits so they apply when chunks stream in.
+    const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
+    const key = `${cx},${cz}`;
+    let m = this.world.edits.get(key);
+    if (!m) this.world.edits.set(key, (m = new Map()));
+    const lx = ((x % 16) + 16) % 16, lz = ((z % 16) + 16) % 16;
+    m.set(lx + lz * 16 + y * 256, id);
+  }
+
+  private bindNet(client: NetClient) {
+    client.onStatus = (s, detail) => {
+      if (this.hud.online) this.hud.online = { ...this.hud.online, status: s };
+      if (s === 'disconnected') this.toast('Connection lost — reconnecting…', 'warn');
+      if (s === 'error') this.opts.onFatal?.(detail ?? 'Disconnected from server');
+      this.emit();
+    };
+    client.onMessage = (m) => {
+      switch (m.t) {
+        case 'welcome':
+          // Reconnected: resync state from the authoritative server.
+          this.myId = m.id;
+          for (const [x, y, z, id] of m.edits) {
+            if (this.world.getBlock(x, y, z) === -1) this.applyRemoteEditToEdits(x, y, z, id);
+            else if (this.world.getBlock(x, y, z) !== id) this.world.setBlock(x, y, z, id);
+          }
+          this.inventory.load(m.inventory);
+          this.syncInventory();
+          this.toast('Reconnected', 'good');
+          break;
+        case 'player_join': if (m.player.id !== this.myId) this.addRemote(m.player); break;
+        case 'player_leave': this.removeRemote(m.id); break;
+        case 'players':
+          for (const pl of m.players) {
+            if (pl.id === this.myId) continue;
+            const r = this.remotes.get(pl.id) ?? this.addRemote(pl);
+            r.target.set(pl.pos.x, pl.pos.y, pl.pos.z);
+            r.yaw = pl.yaw; r.pitch = pl.pitch;
+          }
+          for (const id of [...this.remotes.keys()]) if (!m.players.some((p) => p.id === id)) this.removeRemote(id);
+          if (this.hud.online) this.hud.online.players = m.players.length;
+          break;
+        case 'block':
+          if (this.world.getBlock(m.x, m.y, m.z) === -1) this.applyRemoteEditToEdits(m.x, m.y, m.z, m.block);
+          else if (this.world.getBlock(m.x, m.y, m.z) !== m.block) {
+            const before = this.world.getBlock(m.x, m.y, m.z);
+            this.world.setBlock(m.x, m.y, m.z, m.block);
+            if (m.block === 0 && before > 0) this.particles.burst(m.x, m.y, m.z, blockDef(before).side, 8);
+          }
+          break;
+        case 'reject':
+          if (m.x !== undefined && m.block !== undefined && this.world.getBlock(m.x, m.y!, m.z!) !== -1) this.world.setBlock(m.x, m.y!, m.z!, m.block);
+          if (m.reason !== 'too fast') this.toast(`Server: ${m.reason}`, 'warn');
+          break;
+        case 'inventory': this.inventory.load(m.inventory); this.syncInventory(); break;
+        case 'correct': this.body.x = m.pos.x; this.body.y = m.pos.y; this.body.z = m.pos.z; this.body.vx = this.body.vy = this.body.vz = 0; break;
+        case 'chat':
+          this.hud.chat = [...this.hud.chat.slice(-30), { from: m.from, text: m.text, at: Date.now() }];
+          this.emit();
+          break;
+        case 'error': this.toast(m.message, 'warn'); break;
+      }
+    };
+  }
+
+  private addRemote(pl: PlayerState): RemotePlayer {
+    const hue = [...pl.name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
+    const avatar = new Avatar(0xe8ecf2, new THREE.Color().setHSL(hue / 360, 0.8, 0.55).getHex());
+    const tag = makeNameTag(pl.name);
+    avatar.root.add(tag);
+    avatar.root.position.set(pl.pos.x, pl.pos.y, pl.pos.z);
+    this.scene.add(avatar.root);
+    const r: RemotePlayer = { avatar, tag, target: new THREE.Vector3(pl.pos.x, pl.pos.y, pl.pos.z), yaw: pl.yaw, pitch: pl.pitch, lastPos: new THREE.Vector3(pl.pos.x, pl.pos.y, pl.pos.z) };
+    this.remotes.set(pl.id, r);
+    return r;
+  }
+
+  private removeRemote(id: string) {
+    const r = this.remotes.get(id);
+    if (!r) return;
+    this.scene.remove(r.avatar.root);
+    r.avatar.dispose();
+    (r.tag.material as THREE.SpriteMaterial).map?.dispose();
+    this.remotes.delete(id);
+  }
+
+  // ───────────────────────── simulation ─────────────────────────
+
+  private actor(): ActorState {
+    return {
+      eye: { x: this.body.x, y: this.body.y + PLAYER.eyeHeight, z: this.body.z },
+      feet: { x: this.body.x, y: this.body.y, z: this.body.z },
+      mode: this.mode,
+      inventory: this.inventory,
+    };
+  }
+
+  private isNearStation(): boolean {
+    const bx = Math.floor(this.body.x), by = Math.floor(this.body.y), bz = Math.floor(this.body.z);
+    for (let y = by - 2; y <= by + 3; y++)
+      for (let z = bz - 4; z <= bz + 4; z++)
+        for (let x = bx - 4; x <= bx + 4; x++) if (this.world.getBlock(x, y, z) === Block.CraftingTable) return true;
+    return false;
+  }
+
+  private frame(dt: number) {
+    const ready = this.chunks.isReadyAround(this.body.x, this.body.z);
+    if (this.hud.loading) {
+      this.chunks.update(this.body.x, this.body.z, 8);
+      const want = (2 * PRESETS[this.opts.settings.quality].renderDistance + 3) ** 2;
+      this.hud.loadingProgress = Math.min(1, this.chunks.loadedCount / Math.min(want, 49));
+      if (ready) {
+        this.hud.loading = false;
+        // If spawning inside terrain (or a stale saved position), lift to the surface.
+        const sy = this.world.surfaceY(Math.floor(this.body.x), Math.floor(this.body.z));
+        if (sy > 0 && this.world.solidAt(Math.floor(this.body.x), Math.floor(this.body.y), Math.floor(this.body.z))) this.body.y = sy;
+      }
+      this.updateCamera(dt);
+      this.renderer.render(this.scene, this.camera);
+      this.hudT += dt;
+      if (this.hudT > 0.2) { this.hudT = 0; this.emit(); }
+      return;
+    }
+
+    const playing = !this.paused && !this.hud.dead;
+    if (playing) {
+      this.playTime += dt * 1000;
+      this.updateLook();
+      this.updateMovement(dt);
+      if (!this.uiOpen) this.updateInteraction(dt);
+      this.updateVitals(dt);
+    }
+    if (!this.paused || this.opts.net) {
+      this.creatures?.update(dt, this.body, this.sky.isNight, (dmg) => this.hurt(dmg), this.mode === 'creative');
+      this.sky.update(dt, this.camera.position, this.scene.background as THREE.Color, this.scene.fog as THREE.Fog);
+      this.weather?.update(dt, this.camera.position);
+      this.particles.update(dt);
+      this.updateRemotes(dt);
+    }
+    this.updateLighting();
+    this.chunks.update(this.body.x, this.body.z, PRESETS[this.opts.settings.quality].meshBudgetMs);
+    this.updateCamera(dt);
+
+    // Crops
+    this.cropT += dt;
+    if (this.cropT > 5 && !this.opts.net) {
+      this.cropT = 0;
+      if (growCrops(this.world, this.crops, this.playTime).length) this.toast('Your crops have grown', 'good');
+    }
+    // Networking (10 Hz movement updates)
+    this.netT += dt;
+    if (this.opts.net && this.netT > 0.1) {
+      this.netT = 0;
+      this.opts.net.client.send({ t: 'move', pos: { x: this.body.x, y: this.body.y, z: this.body.z }, yaw: this.yaw, pitch: this.pitch, seq: this.opts.net.client.seq++ });
+    }
+    // Autosave
+    this.saveT += dt;
+    if (this.saveT > 30) { this.saveT = 0; this.saveNow(); }
+
+    // Dynamic resolution
+    if (this.dynRes.update(dt)) {
+      const q = PRESETS[this.opts.settings.quality];
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.maxPixelRatio) * this.dynRes.scale);
+      this.onResize();
+    }
+
+    this.renderer.render(this.scene, this.camera);
+
+    this.hudT += dt;
+    if (this.hudT > 0.12) { this.hudT = 0; this.refreshHud(); }
+  }
+
+  private updateLook() {
+    const [dx, dy] = this.input.consumeLook();
+    this.yaw -= dx * 0.0025;
+    this.pitch -= dy * 0.0025 * (this.opts.settings.invertY ? -1 : 1);
+    this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch));
+    if (this.input.wheel) {
+      this.selectSlot(this.inventory.selected + this.input.wheel);
+      this.input.wheel = 0;
+    }
+  }
+
+  private inWater(yOffset = 0.4): boolean {
+    return this.world.getBlock(Math.floor(this.body.x), Math.floor(this.body.y + yOffset), Math.floor(this.body.z)) === Block.Water;
+  }
+
+  private updateMovement(dt: number) {
+    const k = this.input.keys;
+    const active = !this.uiOpen;
+    let mx = active ? (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.input.joy.x : 0;
+    let mz = active ? (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0) + this.input.joy.y : 0;
+    const len = Math.hypot(mx, mz);
+    if (len > 1) { mx /= len; mz /= len; }
+    const fwdX = -Math.sin(this.yaw), fwdZ = -Math.cos(this.yaw);
+    const rightX = Math.cos(this.yaw), rightZ = -Math.sin(this.yaw);
+    const wishX = fwdX * mz + rightX * mx;
+    const wishZ = fwdZ * mz + rightZ * mx;
+    const moving = Math.hypot(wishX, wishZ) > 0.05;
+    const wantSprint = active && (k.has('ShiftLeft') || k.has('ShiftRight') || this.input.sprintToggle || Math.hypot(this.input.joy.x, this.input.joy.y) > 0.98);
+    const sprinting = wantSprint && moving && mz > 0.3 && (this.mode === 'creative' || this.vitals.stamina > 1);
+    const water = this.inWater();
+    if (water !== this.wasInWater && water) this.audio.play('splash');
+    this.wasInWater = water;
+
+    let speed: number = this.flying ? PLAYER.flySpeed : sprinting ? PLAYER.sprintSpeed : PLAYER.walkSpeed;
+    if (water && !this.flying) speed *= 0.5;
+    const accel = this.flying ? 10 : this.body.onGround ? 14 : water ? 4 : 3;
+    const f = Math.min(1, dt * accel);
+    this.body.vx += (wishX * speed - this.body.vx) * f;
+    this.body.vz += (wishZ * speed - this.body.vz) * f;
+
+    const jumpPressed = this.input.take('jump');
+    if (jumpPressed && this.mode === 'creative') {
+      const now = performance.now();
+      if (now - this.lastJumpPress < 300) { this.flying = !this.flying; this.toast(this.flying ? 'Flight on' : 'Flight off'); }
+      this.lastJumpPress = now;
+    }
+    const jumpHeld = active && (k.has('Space') || this.input.jumpHeld);
+    if (this.flying) {
+      const up = (jumpHeld ? 1 : 0) - ((k.has('ShiftLeft') && !moving) || k.has('ControlLeft') || this.input.descend ? 1 : 0);
+      this.body.vy += (up * PLAYER.flySpeed * 0.8 - this.body.vy) * Math.min(1, dt * 10);
+    } else if (water) {
+      this.body.vy -= PLAYER.gravity * 0.3 * dt;
+      this.body.vy *= 1 - Math.min(1, dt * 2.5);
+      if (jumpHeld) this.body.vy = Math.min(this.body.vy + 20 * dt, 3.5);
+    } else {
+      this.body.vy -= PLAYER.gravity * this.gravityScale * dt;
+      if ((jumpPressed || jumpHeld) && this.body.onGround) {
+        this.body.vy = PLAYER.jumpVelocity;
+        if (this.mode === 'survival') this.vitals.hunger = Math.max(0, this.vitals.hunger - 0.03);
+      }
+    }
+    const impact = moveBody(this.body, dt, (x, y, z) => this.world.solidAt(x, y, z), { stepUp: this.opts.settings.autoJump && !this.flying });
+    if (this.flying && this.body.onGround && this.mode === 'creative' && this.body.vy <= 0 && !jumpHeld) this.flying = false;
+    if (impact < 0 && this.mode === 'survival' && !water) {
+      const dmg = fallDamage(impact, this.gravityScale);
+      if (dmg > 0) this.hurt(dmg);
+    }
+    if (this.body.y < -30) { this.hurt(this.mode === 'survival' ? 4 : 0); this.respawn(); }
+
+    // Footsteps
+    const hs = Math.hypot(this.body.vx, this.body.vz);
+    if (this.body.onGround && hs > 1) {
+      this.stepT += dt * hs;
+      if (this.stepT > 2.2) { this.stepT = 0; this.audio.play('step'); }
+    }
+    this.avatar.animate(dt, hs, this.pitch, this.swingT > 0);
+    this.vitalsInput = { sprinting, moving };
+  }
+
+  private vitalsInput = { sprinting: false, moving: false };
+
+  private updateVitals(dt: number) {
+    if (this.mode !== 'survival') return;
+    const before = this.vitals.health;
+    tickVitals(this.vitals, dt, this.vitalsInput, this.vitalsAcc);
+    if (this.vitals.health < before) this.audio.play('hurt');
+    if (this.vitals.health <= 0 && !this.hud.dead) this.die();
+  }
+
+  private hurt(dmg: number) {
+    if (this.mode === 'creative' || dmg <= 0) return;
+    this.vitals.health = Math.max(0, this.vitals.health - dmg);
+    this.audio.play('hurt');
+    if (this.vitals.health <= 0) this.die();
+    this.refreshHud();
+  }
+
+  private die() {
+    this.hud.dead = true;
+    this.input.reset();
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+    this.emit();
+  }
+
+  private cameraRay(): { origin: THREE.Vector3; dir: THREE.Vector3 } {
+    const origin = new THREE.Vector3(this.body.x, this.body.y + PLAYER.eyeHeight, this.body.z);
+    const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+    return { origin, dir };
+  }
+
+  private updateInteraction(dt: number) {
+    const { origin, dir } = this.cameraRay();
+    this.target = raycastVoxels(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, PLAYER.reach, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== Block.Water);
+    const creatureHit = this.creatures?.raycast(origin, dir, 3.5) ?? null;
+    this.swingT -= dt;
+    this.useCd -= dt;
+    this.attackCd -= dt;
+
+    const attackPressed = this.input.take('attack');
+    // Attack creatures first if they are closer than the targeted block.
+    if (creatureHit && (!this.target || creatureHit.distance < this.target.distance)) {
+      if ((attackPressed || this.input.mining) && this.attackCd <= 0) {
+        this.attackCd = 0.45;
+        this.swingT = 0.25;
+        const held = this.inventory.selectedStack;
+        const tool = held ? itemDef(held.item) : undefined;
+        const dmg = tool?.kind === 'tool' ? 2 + (tool.tier ?? 0) * 2 : 2;
+        const drop = this.creatures!.damage(creatureHit.creature, dmg, this.body.x, this.body.z);
+        this.audio.play('hit');
+        if (drop) {
+          this.inventory.add(drop, 1);
+          this.toast(`+1 ${itemDef(drop)?.name}`, 'good');
+          this.syncInventory();
+        }
+      }
+      this.highlight.visible = false;
+      this.crack.visible = false;
+      this.breakProgress = 0;
+      return;
+    }
+
+    const t = this.target;
+    this.highlight.visible = !!t;
+    if (t) this.highlight.position.set(t.x + 0.5, t.y + 0.5, t.z + 0.5);
+
+    // Mining
+    if (t && (this.input.mining || attackPressed)) {
+      const key = `${t.x},${t.y},${t.z}`;
+      if (key !== this.breakKey) { this.breakKey = key; this.breakProgress = 0; }
+      const held = this.inventory.selectedStack?.item;
+      const need = breakTime(t.block, held, this.mode);
+      this.swingT = 0.2;
+      if (this.mode === 'creative') {
+        if (this.attackCd <= 0) { this.attackCd = 0.22; this.doBreak(t); }
+      } else if (Number.isFinite(need)) {
+        this.breakProgress += dt / need;
+        if (Math.random() < dt * 8) { this.audio.play('dig'); this.particles.burst(t.x, t.y, t.z, blockDef(t.block).side, 1); }
+        if (this.breakProgress >= 1) this.doBreak(t);
+      }
+    } else {
+      this.breakProgress = 0;
+      this.breakKey = '';
+    }
+    this.crack.visible = this.breakProgress > 0 && !!t;
+    if (t) {
+      this.crack.position.set(t.x + 0.5, t.y + 0.5, t.z + 0.5);
+      (this.crack.material as THREE.MeshBasicMaterial).opacity = Math.min(0.6, this.breakProgress * 0.6);
+    }
+
+    // Using / placing
+    const usePressed = this.input.take('use');
+    if ((usePressed || (this.input.placing && this.useCd <= 0)) && this.useCd <= 0) {
+      this.useCd = 0.25;
+      this.doUse(t);
+    }
+    if (this.input.take('pick') && t && this.mode === 'creative') {
+      const item = itemForBlock(t.block);
+      if (item) this.creativeGive(item);
+    }
+  }
+
+  private doBreak(t: RayHit) {
+    const before = t.block;
+    const r = tryBreak(this.world, this.actor(), t.x, t.y, t.z);
+    this.breakProgress = 0;
+    this.breakKey = '';
+    if (!r.ok) { if (r.reason !== 'nothing to break') this.toast(capitalize(r.reason), 'warn'); return; }
+    this.audio.play('break');
+    this.particles.burst(t.x, t.y, t.z, blockDef(before).side, 14);
+    if (this.mode === 'survival') this.vitals.hunger = Math.max(0, this.vitals.hunger - 0.02);
+    delete this.crops[`${t.x},${t.y + 1},${t.z}`];
+    if (this.opts.net) this.opts.net.client.send({ t: 'break', x: t.x, y: t.y, z: t.z, seq: this.opts.net.client.seq++ });
+    if (r.drops.length) this.syncInventory();
+  }
+
+  private doUse(t: RayHit | null) {
+    const stack = this.inventory.selectedStack;
+    // Open the fabricator UI when using one.
+    if (t && t.block === Block.CraftingTable && !this.input.keys.has('ShiftLeft')) { this.uiAction?.('inventory'); return; }
+    if (!stack) return;
+    const def = itemDef(stack.item);
+    if (!def) return;
+    if (def.kind === 'food') {
+      if (this.mode === 'survival' && eat(this.vitals, stack.item)) {
+        if (this.opts.net) this.opts.net.client.send({ t: 'eat', slot: this.inventory.selected, seq: this.opts.net.client.seq++ });
+        this.inventory.removeFromSlot(this.inventory.selected, 1);
+        this.audio.play('eat');
+        this.syncInventory();
+      } else if (this.mode === 'survival') this.toast('You are not hungry');
+      return;
+    }
+    if (!t) return;
+    if (this.opts.net && def.id === 'hoe') { this.toast('Farming in multiplayer arrives in a later update', 'warn'); return; }
+    const px = t.x + t.nx, py = t.y + t.ny, pz = t.z + t.nz;
+    const r = tryPlace(this.world, this.actor(), stack.item, px, py, pz, { x: t.x, y: t.y, z: t.z });
+    if (!r.ok) {
+      if (!['item cannot be placed'].includes(r.reason)) this.toast(capitalize(r.reason), 'warn');
+      return;
+    }
+    this.swingT = 0.2;
+    this.audio.play('place');
+    if (stack.item === 'seeds') this.crops[`${px},${py},${pz}`] = this.playTime;
+    if (this.opts.net && stack.item !== 'hoe') {
+      this.opts.net.client.send({ t: 'place', x: px, y: py, z: pz, item: stack.item, seq: this.opts.net.client.seq++ });
+    }
+    this.syncInventory();
+  }
+
+  private updateRemotes(dt: number) {
+    for (const r of this.remotes.values()) {
+      r.avatar.root.position.lerp(r.target, Math.min(1, dt * 10));
+      r.avatar.root.rotation.y = r.yaw;
+      const speed = r.avatar.root.position.distanceTo(r.lastPos) / Math.max(dt, 1e-3);
+      r.lastPos.copy(r.avatar.root.position);
+      r.avatar.animate(dt, speed, r.pitch, false);
+    }
+  }
+
+  private updateLighting() {
+    const d = this.sky.daylight;
+    this.sky.sunDirection(tmpV);
+    this.sun.position.set(this.body.x + tmpV.x * 80, this.body.y + tmpV.y * 80, this.body.z + tmpV.z * 80);
+    this.sun.target.position.set(this.body.x, this.body.y, this.body.z);
+    this.sun.intensity = 1.8 * d * (this.weather?.raining ? 0.5 : 1);
+    this.hemi.intensity = 0.45 + 1.35 * d;
+    if (this.weather) {
+      const fog = this.scene.fog as THREE.Fog;
+      const base = PRESETS[this.opts.settings.quality].renderDistance * 16;
+      fog.far = base * (0.95 - this.weather.intensity * 0.4);
+      fog.near = base * (0.55 - this.weather.intensity * 0.4);
+    }
+    const underwater = this.world.getBlock(Math.floor(this.camera.position.x), Math.floor(this.camera.position.y), Math.floor(this.camera.position.z)) === Block.Water;
+    if (underwater !== this.hud.underwater) { this.hud.underwater = underwater; this.emit(); }
+  }
+
+  private updateCamera(dt: number) {
+    const eye = tmpV.set(this.body.x, this.body.y + PLAYER.eyeHeight, this.body.z);
+    const dir = tmpV2.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+    if (this.cameraMode === 'first') {
+      this.camera.position.copy(eye);
+      this.avatar.root.visible = false;
+      this.held.visible = !!this.inventory.selectedStack;
+    } else {
+      // Over-the-shoulder; pull in when terrain is behind the player.
+      let dist = 4;
+      const back = dir.clone().negate();
+      const hit = raycastVoxels(eye.x, eye.y, eye.z, back.x, back.y, back.z, dist + 0.3, (x, y, z) => this.world.getBlock(x, y, z), (id) => blockDef(id).solid);
+      if (hit) dist = Math.max(0.6, hit.distance - 0.3);
+      this.camera.position.copy(eye).addScaledVector(back, dist);
+      this.avatar.root.visible = true;
+      this.held.visible = false;
+    }
+    this.camera.lookAt(eye.x + dir.x * (this.cameraMode === 'first' ? 1 : 10), eye.y + dir.y * (this.cameraMode === 'first' ? 1 : 10), eye.z + dir.z * (this.cameraMode === 'first' ? 1 : 10));
+    this.avatar.root.position.set(this.body.x, this.body.y, this.body.z);
+    this.avatar.root.rotation.y = this.yaw;
+
+    // Held item bob + swing
+    const stack = this.inventory.selectedStack;
+    if (stack) (this.held.material as THREE.MeshLambertMaterial).color.setHex(itemDef(stack.item)?.color ?? 0xffffff);
+    const bob = Math.sin(performance.now() / 160) * Math.min(1, Math.hypot(this.body.vx, this.body.vz) / 5) * 0.02;
+    const swing = this.swingT > 0 ? Math.sin((this.swingT / 0.25) * Math.PI) * 0.25 : 0;
+    this.held.position.set(0.36, -0.32 + bob - swing * 0.3, -0.55 - swing * 0.2);
+    this.held.rotation.set(-swing * 1.5, 0.6, 0);
+    void dt;
+  }
+
+  private refreshHud() {
+    const st = this.chunks.stats();
+    const t = this.sky.time;
+    const hours = Math.floor(t * 24), mins = Math.floor((t * 24 - hours) * 60);
+    Object.assign(this.hud, {
+      vitals: { ...this.vitals },
+      mode: this.mode,
+      inventory: this.inventory.snapshot(),
+      selected: this.inventory.selected,
+      flying: this.flying,
+      fps: Math.round(this.dynRes.fps),
+      renderScale: this.dynRes.scale,
+      pos: [Math.floor(this.body.x), Math.floor(this.body.y), Math.floor(this.body.z)],
+      target: this.target ? blockDef(this.target.block).name : null,
+      breakProgress: this.breakProgress,
+      nearStation: this.isNearStation(),
+      timeLabel: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
+      weather: this.weather?.raining ? (PLANETS[this.world.planet].id === 'glacius' ? 'Snow' : 'Rain') : 'Clear',
+      stats: { chunks: st.chunks, triangles: st.triangles, drawCalls: this.renderer.info.render.calls },
+    } satisfies Partial<Hud>);
+    this.emit();
+  }
+}
+
+function capitalize(s: string) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
