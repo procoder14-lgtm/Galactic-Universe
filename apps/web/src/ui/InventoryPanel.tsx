@@ -3,6 +3,8 @@ import { ITEMS, RECIPES, itemDef, matchGrid, type Recipe } from '@galactic/share
 import type { Game, Hud } from '../game/Game';
 import { ItemIcon } from './ItemIcon';
 
+type Cat = 'all' | 'blocks' | 'gear' | 'food' | 'materials' | 'droids';
+const CAT_LABEL: Record<Cat, string> = { all: 'All', blocks: 'Blocks', gear: 'Weapons & tools', food: 'Food', materials: 'Materials', droids: 'Droids' };
 type Tab = 'all' | 'can' | 'weapons' | 'food' | 'droids';
 const TAB_LABEL: Record<Tab, string> = { all: 'All', can: 'Can craft', weapons: 'Weapons', food: 'Food', droids: 'Droids' };
 
@@ -78,6 +80,17 @@ export function InventoryPanel({ hud, game, onClose }: { hud: Hud; game: Game; o
   }), [tab]);
 
   const infoDef = info ? itemDef(info) : null;
+  const [cat, setCat] = useState<Cat>('all');
+  const [query, setQuery] = useState('');
+  const catalogue = Object.values(ITEMS).filter((d) => {
+    if (query && !d.name.toLowerCase().includes(query.toLowerCase())) return false;
+    if (cat === 'blocks') return d.kind === 'block';
+    if (cat === 'gear') return d.kind === 'weapon' || d.kind === 'tool' || d.kind === 'vehicle' || d.id === 'arrow';
+    if (cat === 'food') return d.kind === 'food' || d.kind === 'seed';
+    if (cat === 'materials') return d.kind === 'material' && d.id !== 'arrow';
+    if (cat === 'droids') return d.kind === 'companion';
+    return true;
+  });
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -86,6 +99,24 @@ export function InventoryPanel({ hud, game, onClose }: { hud: Hud; game: Game; o
           <h2>{hud.nearStation ? 'Fabricator' : hud.nearBench ? 'Crafting Table' : 'Inventory'}</h2>
           <button className="btn small" onClick={onClose} aria-label="Close inventory">✕</button>
         </div>
+
+        {creative && (
+          <section className="catalogue" aria-label="Creative catalogue">
+            <h3>Creative catalogue <small className="muted">({catalogue.length} items)</small></h3>
+            <p className="hint">Tap an item to put a full stack in your selected hotbar slot. Scroll this box for more.</p>
+            <input className="cat-search" type="search" placeholder="Search items…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search items" />
+            <div className="tabs" role="tablist">
+              {(Object.keys(CAT_LABEL) as Cat[]).map((c) => (
+                <button key={c} role="tab" aria-selected={cat === c} className={`btn small ${cat === c ? 'primary' : ''}`} onClick={() => setCat(c)}>{CAT_LABEL[c]}</button>
+              ))}
+            </div>
+            <div className="inv-grid cat-grid">
+              {catalogue.map((d) => (
+                <button key={d.id} className="slot" onClick={() => game.creativeGive(d.id)} aria-label={`Give ${d.name}`} title={d.name}><ItemIcon item={d.id} /></button>
+              ))}
+            </div>
+          </section>
+        )}
 
         <div className="craft-area" ref={areaRef}>
           <div className={`craft-grid g${size}`} role="group" aria-label={`${size} by ${size} crafting grid`}>
@@ -153,17 +184,6 @@ export function InventoryPanel({ hud, game, onClose }: { hud: Hud; game: Game; o
           })}
         </ul>
 
-        {creative && (
-          <>
-            <h3>Creative catalogue</h3>
-            <p className="hint">Tap to put a full stack in your selected hotbar slot.</p>
-            <div className="inv-grid">
-              {Object.values(ITEMS).map((d) => (
-                <button key={d.id} className="slot" onClick={() => game.creativeGive(d.id)} aria-label={`Give ${d.name}`}><ItemIcon item={d.id} /></button>
-              ))}
-            </div>
-          </>
-        )}
       </div>
     </div>
   );

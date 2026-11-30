@@ -13,6 +13,7 @@
   and **Sentry** (a hovering guard that zaps enemies). Companions follow you, fight hostiles, catch up if you get far away,
   and stay or follow when you use/place on them. You can have up to 4, and they're saved with single-player worlds.
   Multiplayer works too, but there they aren't saved: when you leave, droids go back into your inventory and pets go back to the wild.
+- **Creative catalogue** now sits at the top of the inventory in Creative mode, with search, category tabs and its own scroll box.
 - **Food:** apples (from leaves), raw meat (from grazers and vulpins) and Grilled Steak (cooked at a Fabricator).
 - **Item art:** every non-block item has a 16×16 pixel-art sprite with an outline, used for icons and as a 3D held item.
   The new Star Crystal is a faceted cluster.
