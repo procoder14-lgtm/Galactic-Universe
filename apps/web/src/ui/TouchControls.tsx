@@ -5,8 +5,8 @@ import type { Game } from '../game/Game';
  * Touch layout: left virtual joystick, right-side drag to look, and action buttons.
  * Uses pointer events with per-pointer tracking so multiple fingers work at once.
  */
-export function TouchControls({ game, mode, sensitivity, onInventory, onPause, online }: {
-  game: Game; mode: 'survival' | 'creative'; sensitivity: number; onInventory: () => void; onPause: () => void; online?: boolean;
+export function TouchControls({ game, mode, sensitivity, onInventory, onPause, online, piloting }: {
+  game: Game; mode: 'survival' | 'creative'; sensitivity: number; onInventory: () => void; onPause: () => void; online?: boolean; piloting?: boolean;
 }) {
   const stickRef = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
@@ -82,7 +82,7 @@ export function TouchControls({ game, mode, sensitivity, onInventory, onPause, o
         <button className="tbtn mine" aria-label="Mine or attack" {...hold(() => { game.input.mining = true; game.input.pressed.add('attack'); }, () => { game.input.mining = false; })}>⛏</button>
         <button className="tbtn place" aria-label="Place or use" {...hold(() => { game.input.placing = true; game.input.pressed.add('use'); }, () => { game.input.placing = false; })}>▣</button>
         <button className="tbtn jump" aria-label="Jump" {...hold(() => { game.input.jumpHeld = true; game.input.pressed.add('jump'); }, () => { game.input.jumpHeld = false; })}>⤒</button>
-        {mode === 'creative' && (
+        {(mode === 'creative' || piloting) && (
           <button className="tbtn down" aria-label="Fly down" {...hold(() => { game.input.descend = true; }, () => { game.input.descend = false; })}>⤓</button>
         )}
       </div>

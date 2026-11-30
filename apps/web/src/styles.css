@@ -258,3 +258,5 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 @media (orientation: portrait) and (pointer: coarse) { .mission-tracker { top: calc(70px + var(--safe-t)); } }
 .inv-head { gap: 0.8em; } .inv-head > div { flex: 1; min-width: 0; } .inv-head > .btn { flex: none; align-self: flex-start; }
 .inv-head { display: flex; justify-content: space-between; align-items: flex-start; } .inv-head > h2 { flex: 1; }
+.starmap { width: min(300px, 70vw); display: block; margin: 0 auto 0.5em; background: radial-gradient(#0b1026, #02030a); border-radius: 50%; }
+.starmap-bg { background: rgba(2, 3, 10, 0.85); }

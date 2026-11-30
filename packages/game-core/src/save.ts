@@ -29,7 +29,7 @@ export interface WorldSaveV2 {
 }
 
 /** Per-planet data that is not loaded while the player is elsewhere. */
-export interface PlanetData { edits: Record<string, number[]>; crops: Record<string, number>; landing?: [number, number, number] }
+export interface PlanetData { edits: Record<string, number[]>; crops: Record<string, number>; landing?: [number, number, number]; outpostPos?: [number, number, number] | null }
 
 /**
  * v3 adds missions/credits, the starter outpost flag, spacecraft and multi-planet worlds.
@@ -45,7 +45,9 @@ export interface WorldSaveV3 extends Omit<WorldSaveV2, 'version'> {
   kills: Record<string, number>;
   otherPlanets: Partial<Record<PlanetId, PlanetData>>;
   /** Parked starship on the current planet, if the player owns one and has placed it. */
-  ship: { pos: [number, number, number]; yaw: number } | null;
+  ship: { pos: [number, number, number]; yaw: number; boarded?: boolean } | null;
+  /** The planet this world started on (its terrain uses the world seed directly). */
+  homePlanet?: PlanetId;
 }
 
 export type WorldSave = WorldSaveV3;

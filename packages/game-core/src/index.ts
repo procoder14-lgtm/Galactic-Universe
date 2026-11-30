@@ -16,3 +16,4 @@ export * from './creatures.js';
 export * from './combat.js';
 export * from './missions.js';
 export * from './outpost.js';
+export * from './travel.js';

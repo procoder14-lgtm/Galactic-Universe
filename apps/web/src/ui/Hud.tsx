@@ -19,6 +19,7 @@ export function Hud({ hud, game, settings }: { hud: HudState; game: Game; settin
       <div className="crosshair" aria-hidden />
       <div className="top-left">
         {hud.online && <span className={`chip ${hud.online.status}`}>● {hud.online.status === 'connected' ? `Online · ${hud.online.players} player${hud.online.players === 1 ? '' : 's'}` : hud.online.status}</span>}
+        {hud.piloting && <span className="chip good">🚀 {hud.piloting.speed} b/s · altitude {hud.piloting.altitude} · climb above 118 for orbit</span>}
         <span className="chip">{hud.timeLabel} · {hud.weather}{hud.mode === 'creative' ? ' · Creative' : ''}{hud.flying ? ' · Flying' : ''}</span>
         {settings.showStats && (
           <span className="chip mono">{hud.fps} FPS · res {Math.round(hud.renderScale * 100)}% · {hud.stats.chunks} chunks · {(hud.stats.triangles / 1000).toFixed(0)}k tris · {hud.stats.drawCalls} draws · {hud.stats.lodTiles} LOD · {hud.pos.join(', ')}</span>

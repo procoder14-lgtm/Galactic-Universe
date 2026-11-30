@@ -6,7 +6,7 @@ import {
 import {
   CREATURE_KINDS, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
   tickVitals, tryBreak, tryPlace, buildOutpost, missionEvent, newMissionState, acceptMission, completeMission, buyItem, sellItem,
-  missionDef, type MissionState, type ObjectiveType, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
+  missionDef, type MissionState, type ObjectiveType, planetSeed, travelSave, JUMP_FUEL, STATION_DECK, type ActorState, type Body, type GameMode, type RayHit, type Vitals, type WorldSave,
 } from '@galactic/game-core';
 import { ChunkManager } from './chunks';
 import { Avatar, makeNameTag } from './avatar';
@@ -15,6 +15,8 @@ import { CreatureView } from './creatures';
 import { Particles, Sky, Weather, makeDetailTexture } from './effects';
 import { applyVoxelLighting } from './lighting';
 import { LodManager } from './lod';
+import { SHIP, buildShipMesh } from './ship';
+import { WORLD_HEIGHT, type PlanetId } from '@galactic/shared';
 import { InputState, attachKeyboardMouse } from './input';
 import { DynamicResolution, PRESETS, type QualityPreset } from './quality';
 import type { NetClient } from './net';
@@ -63,6 +65,7 @@ export interface Hud {
   online: { status: string; players: number } | null;
   chat: ChatLine[];
   underwater: boolean;
+  piloting: { speed: number; altitude: number } | null;
   /** Multiplayer: other players present, and trade offers waiting for my answer. */
   players: { id: string; name: string }[];
   tradeOffers: { id: number; from: string; give: TradeItem[]; want: TradeItem[] }[];
@@ -77,6 +80,8 @@ export interface GameOptions {
   net?: { client: NetClient; welcome: Extract<ServerMessage, { t: 'welcome' }> };
   onSave?: (save: WorldSave) => void;
   onFatal?: (message: string) => void;
+  /** Single-player: the player jumped to another planet; the app restarts the engine with this save. */
+  onTravel?: (save: WorldSave) => void;
 }
 
 const tmpV = new THREE.Vector3();
@@ -110,6 +115,11 @@ export class Game {
   missions: MissionState;
   private npc: { avatar: Avatar; pos: THREE.Vector3 } | null = null;
   static readonly NPC_NAME = 'Quartermaster Vex';
+  private isStation = false;
+  /** Starship state (single-player). */
+  private ship: { group: THREE.Group; flames: THREE.Mesh[]; body: Body; yaw: number } | null = null;
+  piloting = false;
+  private orbitShown = false;
   private avatar = new Avatar();
   private highlight: THREE.LineSegments;
   private crack: THREE.Mesh;
@@ -197,7 +207,7 @@ export class Game {
     applyVoxelLighting(materials.opaque, this.lightUniforms);
     applyVoxelLighting(materials.translucent, this.lightUniforms);
 
-    this.world = new World(opts.net ? opts.net.welcome.seed : save.seed, planet.id);
+    this.world = new World(opts.net ? opts.net.welcome.seed : planetSeed(save), planet.id);
     if (opts.net) {
       for (const [x, y, z, id] of opts.net.welcome.edits) this.applyRemoteEditToEdits(x, y, z, id);
       this.inventory.load(opts.net.welcome.inventory);
@@ -209,7 +219,8 @@ export class Game {
     }
     this.chunks = new ChunkManager(this.world, materials, q.renderDistance, Math.min(q.workers, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)), q.shadows);
     this.scene.add(this.chunks.group);
-    this.lod = new LodManager(this.chunks, settings.distantTerrain === false ? 0 : q.lodRadius, q.lodStep);
+    this.isStation = planet.kind === 'station';
+    this.lod = new LodManager(this.chunks, settings.distantTerrain === false || this.isStation ? 0 : q.lodRadius, q.lodStep);
     this.scene.add(this.lod.group);
     this.applyFog();
 
@@ -257,7 +268,7 @@ export class Game {
       selected: this.inventory.selected, camera: 'first', flying: false, fps: 0, renderScale: 1, pos: [0, 0, 0], target: null,
       breakProgress: 0, toasts: [], dead: false, nearStation: false, timeLabel: '', weather: 'Clear',
       stats: { chunks: 0, triangles: 0, drawCalls: 0, lodTiles: 0 }, online: opts.net ? { status: 'connected', players: this.remotes.size + 1 } : null,
-      chat: [], underwater: false, players: [], tradeOffers: [],
+      chat: [], underwater: false, piloting: null, players: [], tradeOffers: [],
     };
 
     this.detachInput = attachKeyboardMouse(canvas, this.input, {
@@ -311,6 +322,7 @@ export class Game {
     this.creatures.dispose();
     this.avatar.dispose();
     this.npc?.avatar.dispose();
+    this.ship?.group.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
     for (const r of this.remotes.values()) r.avatar.dispose();
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     window.removeEventListener('resize', this.onResize);
@@ -380,7 +392,7 @@ export class Game {
     this.camera.updateProjectionMatrix();
     this.audio.setVolume(s.volume);
     this.chunks.setRadius(q.renderDistance);
-    this.lod.setRadius(s.distantTerrain === false ? 0 : q.lodRadius, q.lodStep);
+    this.lod.setRadius(s.distantTerrain === false || this.isStation ? 0 : q.lodRadius, q.lodStep);
     this.applyFog();
     this.dynRes.target = s.fpsCap30 ? 30 : q.targetFps;
     this.dynRes.max = 1;
@@ -514,6 +526,7 @@ export class Game {
       edits: this.world.exportEdits(),
       crops: { ...this.crops },
       missions: structuredClone(this.missions),
+      ship: this.ship ? { pos: [this.ship.body.x, this.ship.body.y, this.ship.body.z], yaw: this.ship.yaw, boarded: this.piloting } : this.save.ship,
       kills: { ...this.kills },
     };
   }
@@ -673,7 +686,7 @@ export class Game {
         this.hud.loading = false;
         // If spawning inside terrain (or a stale saved position), lift to the surface.
         this.settleBody();
-        if (!this.opts.net) this.setupOutpost();
+        if (!this.opts.net) { this.setupOutpost(); this.setupShip(); }
       }
       this.updateCamera(dt);
       this.renderer.render(this.scene, this.camera);
@@ -693,6 +706,7 @@ export class Game {
     if (!this.paused || this.opts.net) {
       this.updateCreatures(dt);
       this.updateNpc(dt);
+      this.syncShipMesh(dt);
       this.updateTracers(dt);
       this.sky.update(dt, this.camera.position, this.scene.background as THREE.Color, this.scene.fog as THREE.Fog);
       this.weather?.update(dt, this.camera.position);
@@ -743,6 +757,7 @@ export class Game {
       this.save.outpostPos = pos;
       this.toast('A supply outpost is nearby — talk to Quartermaster Vex', 'good');
     }
+    if (!pos && this.isStation) pos = [0.5, STATION_DECK, -2.5];
     if (!pos) {
       const x = Math.floor(this.spawn.x) + 2, z = Math.floor(this.spawn.z) + 2;
       pos = [x + 0.5, this.world.surfaceY(x, z), z + 0.5];
@@ -823,6 +838,160 @@ export class Game {
     else { this.audio.play('craft'); this.syncInventory(); }
   }
 
+  // ───────────────────────── starship ─────────────────────────
+
+  private setupShip() {
+    const s = this.save.ship;
+    if (!s) return;
+    let [x, y, z] = s.pos;
+    if (![x, y, z].every(Number.isFinite)) { x = this.spawn.x; z = this.spawn.z; y = WORLD_HEIGHT + 8; }
+    this.spawnShip(x, y, z, s.yaw);
+    if (s.boarded) {
+      this.piloting = true;
+      this.toast('Arrived in orbit — descend to land (ascend: jump, descend: shift / ⤓)', 'good');
+    }
+  }
+
+  private spawnShip(x: number, y: number, z: number, yaw: number) {
+    const { group, flames } = buildShipMesh();
+    this.scene.add(group);
+    this.ship = { group, flames, body: { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false }, yaw };
+    this.liftShipClear();
+    this.syncShipMesh(0);
+  }
+
+  private syncShipMesh(dt: number) {
+    if (!this.ship) return;
+    const { group, body, flames } = this.ship;
+    group.position.set(body.x, body.y, body.z);
+    group.rotation.y = this.ship.yaw;
+    const speed = Math.hypot(body.vx, body.vy, body.vz);
+    const s = this.piloting ? 0.6 + Math.min(1, speed / 20) * 1.4 + Math.sin(performance.now() / 50) * 0.1 : 0.3;
+    for (const f of flames) f.scale.set(1, 1, s * 3);
+    void dt;
+  }
+
+  /** Raise the ship until its collision box is free of blocks (deploying on slopes, edits by others). */
+  private liftShipClear() {
+    if (!this.ship) return;
+    const b = this.ship.body, hw = SHIP.width / 2;
+    // Also require a block of headroom so the ship can always climb out.
+    const blocked = () => {
+      for (let y = Math.floor(b.y); y <= Math.floor(b.y + SHIP.height + 1); y++)
+        for (let z = Math.floor(b.z - hw); z <= Math.floor(b.z + hw - 1e-4); z++)
+          for (let x = Math.floor(b.x - hw); x <= Math.floor(b.x + hw - 1e-4); x++) if (this.world.solidAt(x, y, z)) return true;
+      return false;
+    };
+    for (let i = 0; i < 40 && blocked(); i++) b.y = Math.floor(b.y) + 1;
+  }
+
+  private shipRay(origin: THREE.Vector3, dir: THREE.Vector3, max: number): number | null {
+    if (!this.ship) return null;
+    const b = this.ship.body, hw = SHIP.width / 2 + 0.6;
+    const box = new THREE.Box3(new THREE.Vector3(b.x - hw, b.y, b.z - hw), new THREE.Vector3(b.x + hw, b.y + SHIP.height + 0.4, b.z + hw));
+    const hit = new THREE.Ray(origin, dir).intersectBox(box, new THREE.Vector3());
+    const d = hit ? hit.distanceTo(origin) : Infinity;
+    return d <= max ? d : null;
+  }
+
+  private board() {
+    if (!this.ship) return;
+    this.liftShipClear();
+    this.piloting = true;
+    this.flying = false;
+    this.cameraMode = 'third';
+    this.hud.camera = 'third';
+    this.audio.play('engine');
+    this.toast('Piloting — move to fly, look to steer, jump/shift to climb/descend, Place to exit. Fly high to reach orbit.', 'info');
+    this.emit();
+  }
+
+  private disembark() {
+    if (!this.ship) return;
+    const b = this.ship.body;
+    if (Math.hypot(b.vx, b.vy, b.vz) > 3) { this.toast('Slow down before leaving the ship', 'warn'); return; }
+    // Find a clear spot beside the ship.
+    for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3], [3, 3], [-3, -3]]) {
+      const x = Math.floor(b.x + dx), z = Math.floor(b.z + dz);
+      const y = this.world.surfaceY(x, z);
+      if (y > 0 && Math.abs(y - b.y) < 6) {
+        this.body.x = x + 0.5; this.body.y = y; this.body.z = z + 0.5; this.body.vx = this.body.vy = this.body.vz = 0;
+        this.piloting = false;
+        this.cameraMode = 'first';
+        this.hud.camera = 'first';
+        this.save.ship = { pos: [b.x, b.y, b.z], yaw: this.ship.yaw };
+        this.emit();
+        return;
+      }
+    }
+    this.toast('Land on solid ground to get out', 'warn');
+  }
+
+  private updateShip(dt: number) {
+    const ship = this.ship!;
+    const b = ship.body;
+    const k = this.input.keys;
+    let mx = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.input.joy.x;
+    let mz = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0) + this.input.joy.y;
+    const len = Math.hypot(mx, mz);
+    if (len > 1) { mx /= len; mz /= len; }
+    const up = (k.has('Space') || this.input.jumpHeld ? 1 : 0) - (k.has('ShiftLeft') || k.has('ControlLeft') || this.input.descend ? 1 : 0);
+    // Steer: the ship turns toward where the player is looking.
+    let dy = this.yaw - ship.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    ship.yaw += dy * Math.min(1, dt * 3);
+    const fx = -Math.sin(this.yaw) * Math.cos(this.pitch), fy = Math.sin(this.pitch), fz = -Math.cos(this.yaw) * Math.cos(this.pitch);
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const high = b.y > WORLD_HEIGHT;
+    const max = high ? SHIP.maxSpeedHigh : SHIP.maxSpeedLow;
+    b.vx += (fx * mz + rx * mx) * SHIP.accel * dt;
+    b.vz += (fz * mz + rz * mx) * SHIP.accel * dt;
+    b.vy += (fy * mz * SHIP.accel + up * SHIP.vertical * 2) * dt;
+    const drag = Math.exp(-SHIP.drag * dt);
+    b.vx *= drag; b.vz *= drag; b.vy *= drag;
+    const sp = Math.hypot(b.vx, b.vy, b.vz);
+    if (sp > max) { b.vx *= max / sp; b.vy *= max / sp; b.vz *= max / sp; }
+    moveBody(b, dt, (x, y, z) => this.world.solidAt(x, y, z), { width: SHIP.width, height: SHIP.height });
+    if (b.y < 2) { b.y = 2; b.vy = 0; }
+    // The pilot rides inside: chunk streaming, saving and the HUD follow the ship.
+    this.body.x = b.x; this.body.y = b.y + 0.3; this.body.z = b.z;
+    this.body.vx = b.vx; this.body.vy = b.vy; this.body.vz = b.vz;
+    if (Math.random() < dt * 3 && sp > 2) this.audio.play('engine');
+    // Leaving the atmosphere opens the star map.
+    if (b.y > WORLD_HEIGHT + 22 && !this.orbitShown) {
+      this.orbitShown = true;
+      b.vx = b.vy = b.vz = 0;
+      this.uiAction?.('starmap');
+    }
+    if (b.y < WORLD_HEIGHT + 10) this.orbitShown = false;
+    if (this.input.take('use')) this.disembark();
+    this.input.take('attack');
+  }
+
+  /** Jump to another planet/station from orbit (single-player). */
+  travelTo(dest: PlanetId): string | null {
+    if (this.opts.net) return 'Space travel is single-player for now';
+    if (!this.ship || !this.piloting) return 'You need to be in your starship';
+    if (dest === this.world.planet) { this.descendFromOrbit(); return null; }
+    if (this.mode === 'survival') {
+      if (this.inventory.count('energy_cell') < JUMP_FUEL) return `A jump needs ${JUMP_FUEL} Energy Cells`;
+      this.inventory.remove('energy_cell', JUMP_FUEL);
+    }
+    const here = this.buildSave();
+    const b = this.ship.body;
+    const ground = this.world.surfaceY(Math.floor(b.x), Math.floor(b.z));
+    const next = travelSave(here, dest, [b.x, ground > 0 ? ground : b.y, b.z]);
+    this.audio.play('quest');
+    this.opts.onTravel?.(next);
+    return null;
+  }
+
+  descendFromOrbit() {
+    if (!this.ship) return;
+    this.ship.body.y = WORLD_HEIGHT + 4;
+    this.ship.body.vy = -6;
+  }
+
   private updateCreatures(dt: number) {
     if (this.creatureSim) {
       const attacks = this.creatureSim.update(dt, [{ id: 'me', x: this.body.x, y: this.body.y, z: this.body.z, alive: !this.hud.dead && !this.paused }], this.sky.isNight, this.mode === 'creative');
@@ -886,6 +1055,7 @@ export class Game {
   }
 
   private updateMovement(dt: number) {
+    if (this.piloting && this.ship) { this.updateShip(dt); return; }
     const k = this.input.keys;
     const active = !this.uiOpen;
     let mx = active ? (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.input.joy.x : 0;
@@ -1001,6 +1171,7 @@ export class Game {
   }
 
   private updateInteraction(dt: number) {
+    if (this.piloting) { this.highlight.visible = false; this.crack.visible = false; this.hudTarget = null; return; }
     const { origin, dir, extra } = this.cameraRay();
     this.target = raycastVoxels(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, PLAYER.reach + extra, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== Block.Water);
     if (this.target && extra > 0) {
@@ -1015,6 +1186,13 @@ export class Game {
 
     const attackPressed = this.input.take('attack');
     const heldItem = this.inventory.selectedStack?.item ?? null;
+    const shipD = this.shipRay(origin, dir, 7 + extra);
+    if (shipD !== null && (!this.target || shipD < this.target.distance + 0.5)) {
+      this.hudTarget = 'Starship — use/place to board';
+      this.highlight.visible = false;
+      if (this.input.take('use')) { this.input.placing = false; this.board(); }
+      return;
+    }
     const npcD = this.npcRay(origin, dir, 4.5 + extra);
     if (npcD !== null && (!this.target || npcD < this.target.distance)) {
       this.hudTarget = `${Game.NPC_NAME} — use/place to talk`;
@@ -1159,6 +1337,24 @@ export class Game {
     if (!stack) return;
     const def = itemDef(stack.item);
     if (!def) return;
+    if (def.kind === 'vehicle') {
+      if (this.opts.net) { this.toast('Starships are single-player for now', 'warn'); return; }
+      if (this.ship) { this.toast('Your starship is already deployed', 'warn'); return; }
+      if (this.isStation) { this.toast('Starships launch from planets — your ship is already docked here', 'warn'); return; }
+      // Park it ~5 blocks ahead so it never lands on top of the player.
+      const sx = Math.floor(this.body.x - Math.sin(this.yaw) * 5) + 0.5, sz = Math.floor(this.body.z - Math.cos(this.yaw) * 5) + 0.5;
+      // Rest on the highest ground under the whole hull so it is never wedged into a slope.
+      let sy = -1;
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) sy = Math.max(sy, this.world.surfaceY(Math.floor(sx) + dx, Math.floor(sz) + dz));
+      if (sy < 0) return;
+      this.spawnShip(sx, sy, sz, this.yaw);
+      this.inventory.removeFromSlot(this.inventory.selected, 1);
+      const b = this.ship!.body;
+      this.save.ship = { pos: [b.x, b.y, b.z], yaw: this.yaw };
+      this.toast('Starship deployed — look at it and use/place to board', 'good');
+      this.syncInventory();
+      return;
+    }
     if (def.kind === 'food') {
       if (this.mode === 'survival' && eat(this.vitals, stack.item)) {
         if (this.opts.net) this.opts.net.client.send({ t: 'eat', slot: this.inventory.selected, seq: this.opts.net.client.seq++ });
@@ -1214,7 +1410,14 @@ export class Game {
   private updateCamera(dt: number) {
     const eye = tmpV.set(this.body.x, this.body.y + PLAYER.eyeHeight, this.body.z);
     const dir = tmpV2.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
-    if (this.cameraMode === 'first') {
+    if (this.piloting && this.ship) {
+      const b = this.ship.body;
+      eye.set(b.x, b.y + 1.8, b.z);
+      const back = dir.clone().negate();
+      this.camera.position.copy(eye).addScaledVector(back, 10).add(new THREE.Vector3(0, 2.5, 0));
+      this.avatar.root.visible = false;
+      this.held.visible = false;
+    } else if (this.cameraMode === 'first') {
       this.camera.position.copy(eye);
       this.avatar.root.visible = false;
       this.held.visible = !!this.inventory.selectedStack;
@@ -1260,6 +1463,7 @@ export class Game {
       nearStation: this.isNearStation(),
       timeLabel: `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
       weather: this.weather?.raining ? (PLANETS[this.world.planet].id === 'glacius' ? 'Snow' : 'Rain') : 'Clear',
+      piloting: this.piloting && this.ship ? { speed: Math.round(Math.hypot(this.ship.body.vx, this.ship.body.vy, this.ship.body.vz)), altitude: Math.round(this.ship.body.y) } : null,
       players: [...this.remotes.entries()].map(([id, r]) => ({ id, name: r.name })),
       stats: { chunks: st.chunks, triangles: st.triangles, drawCalls: this.renderer.info.render.calls, lodTiles: this.lod.tileCount },
     } satisfies Partial<Hud>);

@@ -93,3 +93,47 @@ test('touch: hotbar taps work and layout fits portrait + landscape', async ({ pa
     await page.screenshot({ path: `test-results/ipad-${vp.width}x${vp.height}.png` });
   }
 });
+
+test('starship: deploy, board, reach orbit, jump to Helios Station and back home', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-chrome', 'desktop only (long test)');
+  test.setTimeout(150_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/?debug=1');
+  await page.getByText('New World').click();
+  await page.locator('input[maxlength="32"]').fill('e2e-space');
+  await page.getByText('Create & Play').click();
+  await expect(page.locator('.hotbar')).toBeVisible({ timeout: 60_000 });
+  type G = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const mark = await page.evaluate(async () => {
+    const g = (window as unknown as { __game: G }).__game;
+    const x = Math.floor(g.body.x) + 2, z = Math.floor(g.body.z) - 6, y = g.world.surfaceY(x, z);
+    g.world.setBlock(x, y, z, 18);
+    g.inventory.slots[0] = { item: 'starship', count: 1 }; g.inventory.add('energy_cell', 4); g.selectSlot(0);
+    g.yaw = 0; g.pitch = -0.6;
+    await new Promise((r) => setTimeout(r, 300));
+    g.input.pressed.add('use');
+    await new Promise((r) => setTimeout(r, 300));
+    const b = g.ship.body;
+    g.body.x = b.x; g.body.y = b.y; g.body.z = b.z + 4;
+    g.yaw = 0; g.pitch = 0;
+    await new Promise((r) => setTimeout(r, 300));
+    g.input.pressed.add('use');
+    await new Promise((r) => setTimeout(r, 300));
+    g.input.jumpHeld = true; g.pitch = 0.6; g.input.joy.y = 1;
+    return [x, y, z];
+  });
+  await expect(page.getByText('Orbit — choose a destination')).toBeVisible({ timeout: 45_000 });
+  await page.locator('svg.starmap text', { hasText: 'Helios Station' }).click();
+  await page.getByRole('button', { name: 'Jump to Helios Station' }).click();
+  await page.waitForFunction(() => { const g = (window as unknown as { __game: G }).__game; return g?.world.planet === 'helios' && !g.hud.loading; }, null, { timeout: 60_000 });
+  await page.evaluate(() => { const g = (window as unknown as { __game: G }).__game; g.input.jumpHeld = true; g.input.joy.y = 1; g.pitch = 0.6; });
+  await expect(page.getByText('Orbit — choose a destination')).toBeVisible({ timeout: 45_000 });
+  await page.locator('svg.starmap text', { hasText: 'Verdania' }).click();
+  await page.getByRole('button', { name: 'Jump to Verdania' }).click();
+  await page.waitForFunction(() => { const g = (window as unknown as { __game: G }).__game; return g?.world.planet === 'verdania' && !g.hud.loading; }, null, { timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  const back = await page.evaluate((m) => { const g = (window as unknown as { __game: G }).__game; return { block: g.world.getBlock(m[0], m[1], m[2]), cells: g.inventory.count('energy_cell') }; }, mark);
+  expect(back).toEqual({ block: 18, cells: 0 });
+  expect(errors).toEqual([]);
+});

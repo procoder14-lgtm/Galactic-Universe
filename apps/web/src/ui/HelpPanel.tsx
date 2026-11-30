@@ -17,6 +17,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
             <dt>E</dt><dd>Inventory &amp; crafting</dd>
             <dt>V</dt><dd>First / third-person camera</dd>
             <dt>T</dt><dd>Chat (multiplayer)</dd>
+            <dt>Y</dt><dd>Trade with players (multiplayer)</dd>
             <dt>Esc</dt><dd>Pause</dd>
           </dl>
         </section>
@@ -38,6 +39,9 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
             <li>Till grass with a hoe, plant seeds, harvest wheat, bake bread.</li>
             <li>Scuttlers hunt at night on hostile worlds. Build shelter and Star Lamps.</li>
             <li>Health regenerates while you are well fed.</li>
+            <li>Talk to Quartermaster Vex at the outpost for missions and trade.</li>
+            <li>Energy Cells power the Plasma Blaster and starship jumps.</li>
+            <li>Starship: place it, look at it and use/Place to board. Steer by looking, climb above the clouds to reach orbit, Place to get out after landing.</li>
           </ul>
         </section>
       </div>

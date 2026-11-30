@@ -46,6 +46,7 @@ export class TerrainGenerator {
   }
 
   generate(cx: number, cz: number): Uint8Array {
+    if (this.planet.kind === 'station') return generateStation(cx, cz);
     const out = new Uint8Array(CHUNK_VOLUME);
     const p = this.planet;
     const ox = cx * CHUNK_SIZE;
@@ -130,6 +131,7 @@ export class TerrainGenerator {
    */
   findSpawnColumn(): { x: number; y: number; z: number } {
     const p = this.planet;
+    if (p.kind === 'station') return { x: 0.5, y: STATION_DECK + 1, z: 6.5 };
     for (let r = 0; r < 160; r += 3) {
       const steps = Math.max(1, Math.floor(r * 0.8));
       for (let a = 0; a < steps; a++) {
@@ -151,4 +153,47 @@ export class TerrainGenerator {
   spawnHeight(x: number, z: number): number {
     return Math.max(this.heightAt(x, z), SEA_LEVEL) + 2;
   }
+}
+
+// ───────────────────────── Helios Station ─────────────────────────
+
+export const STATION_DECK = 48;
+const STATION_R = 22;
+
+/**
+ * Deterministic station layout centred on the origin: a circular deck with a glass dome over the
+ * hub, lit walkways, a Fabricator, and a landing pad on the east side. Everything else is vacuum.
+ */
+export function generateStation(cx: number, cz: number): Uint8Array {
+  const out = new Uint8Array(CHUNK_VOLUME);
+  const ox = cx * CHUNK_SIZE, oz = cz * CHUNK_SIZE;
+  if (Math.abs(ox) > 64 || Math.abs(oz) > 64) return out;
+  for (let lz = 0; lz < CHUNK_SIZE; lz++)
+    for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+      const x = ox + lx, z = oz + lz;
+      const r = Math.hypot(x + 0.5, z + 0.5);
+      const pad = x >= 24 && x <= 38 && Math.abs(z) <= 7;
+      const bridge = x >= STATION_R - 1 && x < 24 && Math.abs(z) <= 2;
+      if (r <= STATION_R || pad || bridge) {
+        const edge = r > STATION_R - 1.2 && !bridge;
+        out[blockIndex(lx, STATION_DECK - 1, lz)] = (Math.floor(x / 3) + Math.floor(z / 3)) % 2 === 0 ? Block.MetalPlate : Block.Basalt;
+        out[blockIndex(lx, STATION_DECK - 2, lz)] = Block.MetalPlate;
+        if (pad && (Math.abs(z) === 7 || x === 38)) out[blockIndex(lx, STATION_DECK, lz)] = (x + z) % 4 === 0 ? Block.Lamp : Block.MetalPlate;
+        if (edge && !pad) {
+          out[blockIndex(lx, STATION_DECK, lz)] = Block.MetalPlate;
+          out[blockIndex(lx, STATION_DECK + 1, lz)] = Block.Glass;
+          if ((x * 7 + z * 3) % 9 === 0) out[blockIndex(lx, STATION_DECK + 2, lz)] = Block.Lamp;
+        }
+      }
+      // Glass dome over the hub (radius 9).
+      if (r <= 9) {
+        const h = Math.round(Math.sqrt(Math.max(0, 81 - r * r)));
+        out[blockIndex(lx, STATION_DECK + 4 + h, lz)] = r < 1 ? Block.Lamp : Block.Glass;
+      }
+      if (Math.abs(r - 9) < 0.6 && !(Math.abs(z) <= 1 || Math.abs(x) <= 1))
+        for (let y = 0; y < 4; y++) out[blockIndex(lx, STATION_DECK + y, lz)] = Block.Glass;
+      if (x === -4 && z === -4) out[blockIndex(lx, STATION_DECK, lz)] = Block.CraftingTable;
+      if ((x === 5 || x === -5) && (z === 5 || z === -5)) { out[blockIndex(lx, STATION_DECK, lz)] = Block.MetalPlate; out[blockIndex(lx, STATION_DECK + 1, lz)] = Block.Lamp; }
+    }
+  return out;
 }

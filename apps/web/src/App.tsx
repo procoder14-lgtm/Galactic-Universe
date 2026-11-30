@@ -32,7 +32,7 @@ export function App() {
   return (
     <>
       {session ? (
-        <GameView key={session.kind === 'single' ? session.save.id : session.room} session={session} settings={settings} onSettings={setSettings} onQuit={quit} />
+        <GameView key={session.kind === 'single' ? `${session.save.id}:${session.save.planet}` : session.room} session={session} settings={settings} onSettings={setSettings} onQuit={quit} onTravel={(save) => setSession({ kind: 'single', save })} />
       ) : (
         <MainMenu settings={settings} onSettings={setSettings} onStart={setSession} />
       )}

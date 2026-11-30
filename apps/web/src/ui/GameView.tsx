@@ -11,15 +11,17 @@ import { SettingsPanel } from './SettingsPanel';
 import { HelpPanel } from './HelpPanel';
 import { NpcPanel } from './NpcPanel';
 import { TradePanel } from './TradePanel';
+import { StarMap } from './StarMap';
+import type { WorldSave } from '@galactic/game-core';
 
 const device = detectDevice();
 
-export function GameView({ session, settings, onSettings, onQuit }: {
-  session: Session; settings: Settings; onSettings: (s: Settings) => void; onQuit: (msg?: string) => void;
+export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
+  session: Session; settings: Settings; onSettings: (s: Settings) => void; onQuit: (msg?: string) => void; onTravel: (s: WorldSave) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [game, setGame] = useState<Game | null>(null);
-  const [overlay, setOverlay] = useState<'none' | 'pause' | 'inventory' | 'settings' | 'help' | 'chat' | 'npc' | 'trade'>('none');
+  const [overlay, setOverlay] = useState<'none' | 'pause' | 'inventory' | 'settings' | 'help' | 'chat' | 'npc' | 'trade' | 'starmap'>('none');
   const [chatText, setChatText] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
   const touch = settings.touchControls === 'on' || (settings.touchControls === 'auto' && device.touch);
@@ -35,6 +37,7 @@ export function GameView({ session, settings, onSettings, onQuit }: {
         net: session.kind === 'multi' ? { client: session.client, welcome: session.welcome } : undefined,
         onSave: (s) => { saveWorld(s).then(() => setSaveError(null)).catch((e) => setSaveError(`Saving failed: ${e?.message ?? e}. Free up storage or export a backup.`)); },
         onFatal: (m) => onQuit(m),
+        onTravel: (s) => { saveWorld(s).then(() => onTravel(s)).catch((e) => setSaveError(`Could not save before the jump: ${e?.message ?? e}`)); },
       });
     } catch (e) {
       onQuit(`Could not start the 3D engine: ${(e as Error).message}. Your browser or device may not support WebGL 2.`);
@@ -57,6 +60,7 @@ export function GameView({ session, settings, onSettings, onQuit }: {
       if (a === 'chat' && session.kind === 'multi') setOverlay('chat');
       if (a === 'help') setOverlay('help');
       if (a === 'npc') setOverlay('npc');
+      if (a === 'starmap') setOverlay('starmap');
       if (a === 'trade-incoming') setOverlay((o) => (o === 'none' ? 'trade' : o));
       if (a === 'trade' && session.kind === 'multi') setOverlay('trade');
     };
@@ -108,14 +112,14 @@ export function GameView({ session, settings, onSettings, onQuit }: {
         <>
           {hud.loading && (
             <div className="loading">
-              <h2>Entering atmosphere…</h2>
+              <h2>{session.kind === 'single' && session.save.ship?.boarded ? 'Dropping out of hyperspace…' : 'Entering atmosphere…'}</h2>
               <div className="progress"><div style={{ width: `${Math.round(hud.loadingProgress * 100)}%` }} /></div>
               <p className="hint">Generating terrain on {session.kind === 'single' ? session.save.name : `room “${session.room}”`}</p>
             </div>
           )}
           {!hud.loading && <Hud hud={hud} game={game} settings={settings} />}
           {!hud.loading && touch && overlay === 'none' && !hud.dead && (
-            <TouchControls online={session.kind === 'multi'} game={game} mode={hud.mode} sensitivity={settings.sensitivity} onInventory={() => setOverlay('inventory')} onPause={() => setOverlay('pause')} />
+            <TouchControls online={session.kind === 'multi'} piloting={!!hud.piloting} game={game} mode={hud.mode} sensitivity={settings.sensitivity} onInventory={() => setOverlay('inventory')} onPause={() => setOverlay('pause')} />
           )}
           {!hud.loading && !touch && overlay === 'none' && !hud.dead && document.pointerLockElement !== canvasRef.current && (
             <div className="click-to-play" onClick={() => game.requestLock()}>Click to play · Esc to pause · H for help</div>
@@ -128,6 +132,7 @@ export function GameView({ session, settings, onSettings, onQuit }: {
           {saveError && <div className="banner warn floating" role="alert">{saveError}</div>}
 
           {overlay === 'inventory' && <InventoryPanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
+          {overlay === 'starmap' && <StarMap hud={hud} game={game} onClose={() => setOverlay('none')} />}
           {overlay === 'trade' && <TradePanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
           {overlay === 'npc' && <NpcPanel hud={hud} game={game} onClose={() => setOverlay('none')} />}
           {overlay === 'chat' && (
