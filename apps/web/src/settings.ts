@@ -1,5 +1,6 @@
 import type { Settings } from './game/Game';
 import { detectDevice } from './game/quality';
+import { recommendedShaderLevel } from './game/shaders/config';
 
 const KEY = 'galactic.settings.v1';
 
@@ -19,6 +20,7 @@ export function defaultSettings(): Settings {
     serverUrl: '',
     uiScale: 1,
     distantTerrain: true,
+    shaders: { level: recommendedShaderLevel(dev), toggles: {} },
   };
 }
 

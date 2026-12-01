@@ -26,7 +26,14 @@ app (PWA), playable offline in single-player, with an authoritative multiplayer 
 - **Multiplayer (2–8 per room):** server-authoritative edits, crafting, combat, creatures, survival stats, farming,
   day/night, chat, player-to-player trading, accounts (hashed passwords), friends + join-friend, and
   **PostgreSQL (Neon) persistence** with 5-second write-through so progress survives free-server sleeps.
-- **PWA:** installable, offline start, update prompt, offline indicator. Initial download ≈ 255 KB (gzipped).
+- **Graphics:** original pixel-art textures, Crafting Table + shaped crafting, swords/sabers/bow/kunai/guns, pets and
+  droids, natural structures, caves, ravines and lava, plus a **shader pack** (Settings → Shaders: Off / Lite / Fancy /
+  Ultra, with a switch for each effect). It has colour grading, sunsets and moonlit nights, fog, reflective water, wet
+  rain, glow, bloom, soft shadows, light shafts, anti-aliasing and procedural normal/specular maps. Lite is the default on
+  iPad. A governor switches heavy effects off automatically if frames drop. *Tested in desktop Chromium and emulated
+  iPad only.*
+- **PWA:** installable, offline start, update prompt, offline indicator. Fancy/Ultra post-processing code is only
+  downloaded when used.
 
 ## Quick start
 ```bash

@@ -115,7 +115,8 @@ export class CreatureSim {
   private safeAhead(c: CreatureState, yaw: number): boolean {
     const ax = Math.floor(c.body.x - Math.sin(yaw) * 1.2), az = Math.floor(c.body.z - Math.cos(yaw) * 1.2);
     const by = Math.floor(c.body.y);
-    if (this.world.getBlock(ax, by, az) === Block.Water || this.world.getBlock(ax, by - 1, az) === Block.Water) return false;
+    const ah = this.world.getBlock(ax, by, az), bl = this.world.getBlock(ax, by - 1, az);
+    if (ah === Block.Water || bl === Block.Water || ah === Block.Lava || bl === Block.Lava) return false;
     for (let d = 0; d <= 3; d++) {
       const b = this.world.getBlock(ax, by - 1 - d, az);
       if (b === -1) return false;

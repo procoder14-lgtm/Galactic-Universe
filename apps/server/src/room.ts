@@ -19,6 +19,8 @@ export interface Connection {
 
 interface ServerPlayer {
   id: string;
+  /** Lava burn timer. */
+  lavaT?: number;
   name: string;
   /** Registered account id, or null for guests (guests are not persisted across restarts). */
   accountId: string | null;
@@ -604,6 +606,12 @@ export class Room {
       if (p.exoT >= 1) { p.exoT = 0; this.sendExo(p); }
       const before = Math.ceil(p.vitals.health), hb = Math.ceil(p.vitals.hunger);
       tickVitals(p.vitals, dt, { sprinting: false, moving: p.movedRecently }, p.vitalsAcc);
+      // Lava burns (same rule as single-player): 2 damage every half second.
+      const lx = Math.floor(p.pos.x), lz = Math.floor(p.pos.z);
+      if (this.world.getBlock(lx, Math.floor(p.pos.y + 0.2), lz) === Block.Lava || this.world.getBlock(lx, Math.floor(p.pos.y + 1.2), lz) === Block.Lava) {
+        p.lavaT = (p.lavaT ?? 0) - dt;
+        if (p.lavaT <= 0) { p.lavaT = 0.5; p.vitals.health = Math.max(0, p.vitals.health - absorbDamage(p.combat, 2)); }
+      } else p.lavaT = 0;
       if (p.vitals.health <= 0) { p.dead = true; this.broadcast({ t: 'chat', from: 'server', text: `${p.name} was knocked out` }); }
       if (Math.ceil(p.vitals.health) !== before || Math.ceil(p.vitals.hunger) !== hb || p.dead) this.sendVitals(p);
     }

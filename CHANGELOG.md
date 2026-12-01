@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.9.0 — 2026-12-01 — Shader pack (Off / Lite / Fancy / Ultra)
+Built on the existing Three.js r187 + WebGL 2 renderer (no engine change). Original shader code, with only the
+free MIT-licensed Three.js add-ons. A separate **Shaders** menu in Settings has a level and a switch for each effect.
+- **Lite** (default on iPad, phones and low-end PCs; no extra render passes): cinematic colour grading (filmic shoulder,
+  contrast, saturation, split toning) as Three's custom tone mapping; warm golden sunlight and orange/violet sunsets;
+  cool blue moonlit nights with a moon disc and moonlight; atmospheric fog with sun-tinted haze and low mist; sky-tinted
+  ambient light and day/night exposure; water with wave normals, Fresnel sky reflections and sun glints; wet, shiny
+  ground and puddles during rain; hotter, warmer glow from torches, crystals and lava; sunlight through leaves and natural
+  colour variation in foliage; clouds on every preset (now one instanced draw call).
+- **Fancy** (default on capable desktops): adds half-resolution bloom on an HDR buffer (8-bit fallback); soft sun **and**
+  moon shadows (texel-snapped, so they don't shimmer); FXAA; light shafts toward the sun (off by default on touch devices).
+- **Ultra**: adds procedurally generated normal, roughness and specular maps for every block (made from the pixel art,
+  no downloads); a 4096 shadow map (2048 on tablets) covering a larger area; SMAA on desktop; a second high cloud layer and
+  denser clouds; more detailed water waves.
+- **Safety:** the post-processing code is downloaded only when Fancy/Ultra need it. Dynamic resolution stays on. A
+  governor switches off the heaviest effect (light shafts → shadows → surface detail → bloom → enhanced clouds →
+  anti-aliasing) if the frame rate stays low after resolution has already dropped to its minimum. Shader compile errors fall
+  back to Off; post-processing failures fall back to direct rendering. The game never stops.
+- **Lava:** new glowing lava pools in deep caves and on the floors of Rubra's ravines (2 damage every half second, also
+  enforced by the server).
+- **Fix:** the sky dome (sun disc, gradient, stars) was clipped by the camera's view distance on Low/Medium and never showed.
+
 ## 0.8.0 — 2026-11-30 — Caves, ravines and an offhand
 - **About 9× more caves:** two networks of winding tunnels (wider than before), huge open caverns deep down, and cave
   entrances that break through to the surface (measured over a 128×128 area: about 17k → 160k blocks of cave space).

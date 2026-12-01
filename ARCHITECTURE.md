@@ -140,3 +140,16 @@ the multiplayer session token in localStorage. The app requests persistent stora
 `vite-plugin-pwa` (Workbox `generateSW`, `registerType: prompt`): app shell + game code precached (~1.2 MB raw);
 WebSocket/API paths never cached. Standalone manifest, maskable + Apple touch icons, safe-area CSS, iOS
 pinch/double-tap zoom blocked in game, menus still scroll.
+
+
+## Shader pack (v0.9) — `apps/web/src/game/shaders/`
+- `config.ts` — levels (off/lite/fancy/ultra), effects, defaults per device, `resolveFeatures()` (level × player switches ×
+  governor), `postWanted()`.
+- `glsl.ts` — shared GLSL (environment uniforms, noise, sky colour for reflections, wave normals), atmospheric fog chunk,
+  and `installGrading()` which supplies Three's `CustomToneMapping` (colour grading for every material and for OutputPass).
+- `env.ts` — per-frame environment lighting (sun/moon light, hemisphere colours, exposure, shadow texel snapping, uniforms).
+- `post.ts` — lazily imported EffectComposer chain: RenderPass → light shafts → UnrealBloom (½ res) → OutputPass → FXAA/SMAA.
+- `surface.ts` — procedural normal/roughness/specular texture array (Sobel of the pixel art's brightness).
+- `governor.ts` — switches off the heaviest effect after sustained low FPS at minimum resolution.
+- `lighting.ts` (voxel material patch) compiles one program per used feature set via `#define FX_*` and
+  `customProgramCacheKey`; with shaders Off it produces the original shader.

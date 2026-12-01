@@ -62,6 +62,12 @@ pulse pistol, scatter cannon, rail sniper with scope · ✅ Pixel-art item sprit
 ✅ In-game Survival/Creative switch · ✅ Natural structures on every planet with loot chests ·
 ⬜ Chests you can store items in · ⬜ Villagers / traders in villages · ⬜ Structures on the distant-terrain LOD
 
+## Phase 12 — Shader pack (v0.9)
+✅ Off/Lite/Fancy/Ultra levels with per-effect switches · ✅ Grading, sun/sunset/night lighting, fog, sky, water, wet, glow,
+foliage · ✅ Bloom, soft shadows, FXAA/SMAA, light shafts · ✅ Procedural normal/roughness/specular maps · ✅ Governor + fallbacks ·
+⬜ **Real iPad/Safari measurement of each level** (only emulated / software-GPU tests so far) · ⬜ Cascaded shadows ·
+⬜ Water depth tint & shoreline foam (needs a depth pass)
+
 ## Phase 8 — Complete experience
 🟡 Security (validation, rate limits, hashed credentials, headers, CORS) · 🟡 Accessibility (ARIA, focus styles, UI scale,
 reduced motion) · 🟡 Mobile (touch, portrait/landscape, presets — **real iPad untested**) · 🟡 PWA (install/offline/update

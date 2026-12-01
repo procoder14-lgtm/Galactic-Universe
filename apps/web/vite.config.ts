@@ -45,7 +45,8 @@ export default defineConfig({
   build: {
     target: ['es2022', 'safari15'],
     chunkSizeWarningLimit: 900,
-    rollupOptions: { output: { manualChunks: (id) => (id.includes('node_modules/three') ? 'three' : undefined) } },
+    // Three's core in its own cached chunk; its post-processing add-ons stay in the lazily loaded shader chunk.
+    rollupOptions: { output: { manualChunks: (id) => (id.includes('node_modules/three') && !id.includes('/examples/') ? 'three' : undefined) } },
   },
   server: { port: 5173 },
 });

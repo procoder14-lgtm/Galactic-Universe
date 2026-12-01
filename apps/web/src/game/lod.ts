@@ -1,3 +1,6 @@
+import type { VoxelUniforms } from './lighting';
+import type { ShaderFeatures } from './shaders/config';
+import { GLSL_COMMON, fogFragment } from './shaders/glsl';
 import * as THREE from 'three';
 import { CHUNK_SIZE } from '@galactic/shared';
 import type { ChunkManager } from './chunks';
@@ -27,6 +30,23 @@ export class LodManager {
           if (vWorldXZ.x > uDetailMin.x && vWorldXZ.x < uDetailMax.x && vWorldXZ.y > uDetailMin.y && vWorldXZ.y < uDetailMax.y) discard;`);
     };
     this.material.customProgramCacheKey = () => 'voxel-lod';
+  }
+
+  /** Shader pack: give the distant terrain the same atmospheric fog as the chunks. */
+  setFx(uniforms: VoxelUniforms, features: () => ShaderFeatures) {
+    const base = this.material.onBeforeCompile;
+    this.material.onBeforeCompile = (shader, r) => {
+      base.call(this.material, shader, r);
+      if (!features().on.fog) return;
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWorldL;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldL = (modelMatrix * vec4(position, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vWorldL;\n${GLSL_COMMON}`)
+        .replace('#include <fog_fragment>', fogFragment('vWorldL'));
+    };
+    this.material.customProgramCacheKey = () => `voxel-lod-${features().on.fog ? 'fog' : 'plain'}`;
   }
 
   update(px: number, pz: number) {

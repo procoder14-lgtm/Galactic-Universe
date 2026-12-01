@@ -1,35 +1,83 @@
 import * as THREE from 'three';
 import { TEX } from '@galactic/shared';
+import type { ShaderFeatures } from './shaders/config';
+import { featureKey } from './shaders/config';
+import { GLSL_COMMON, fogFragment } from './shaders/glsl';
 
 const f = (n: number) => `${n}.0`;
 const isLayer = (v: string, ...ids: number[]) => ids.map((id) => `abs(${v} - ${f(id)}) < 0.5`).join(' || ');
 
+/** Uniforms shared by every voxel material (updated once per frame by the game). */
+export interface VoxelUniforms {
+  uNight: { value: number };
+  uTime: { value: number };
+  uHeld: { value: THREE.Vector4 };
+  uHeldColor: { value: THREE.Color };
+  // Environment (shader pack)
+  uSunDir: { value: THREE.Vector3 };
+  uSunCol: { value: THREE.Color };
+  uZenith: { value: THREE.Color };
+  uHorizon: { value: THREE.Color };
+  uDay: { value: number };
+  uLowSun: { value: number };
+  uRain: { value: number };
+  uSurface: { value: THREE.DataArrayTexture | null };
+}
+
+export function newVoxelUniforms(): VoxelUniforms {
+  return {
+    uNight: { value: 0 }, uTime: { value: 0 }, uHeld: { value: new THREE.Vector4(0, 0, 0, 0) }, uHeldColor: { value: new THREE.Color(0, 0, 0) },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 0.95, 0.85) },
+    uZenith: { value: new THREE.Color(0x3a70c8) }, uHorizon: { value: new THREE.Color(0xc4e0f8) },
+    uDay: { value: 1 }, uLowSun: { value: 0 }, uRain: { value: 0 }, uSurface: { value: null },
+  };
+}
+
+/** Feature defines for the GLSL (one compiled program per combination actually used). */
+function defines(fx: ShaderFeatures, kind: string): string {
+  const d: string[] = [];
+  const on = fx.on;
+  if (on.fog) d.push('FX_FOG');
+  if (on.water && kind === 'translucent') d.push('FX_WATER');
+  if (on.water && on.detail && kind === 'translucent') d.push('FX_WATER_HQ');
+  if (on.wet && kind === 'opaque') d.push('FX_WET');
+  if (on.glow) d.push('FX_GLOW');
+  if (on.foliage) d.push('FX_FOLIAGE');
+  if (on.detail && kind !== 'emissive') d.push('FX_DETAIL');
+  if (on.bloom) d.push('FX_HDR');
+  return d.map((x) => `#define ${x}\n`).join('');
+}
+
 /**
- * Chunk material patch:
+ * Chunk material patch (the heart of the shader pack):
  *  - samples the block texture array (layer + world-aligned UVs per vertex; texels tile per block),
  *    with alpha cut-out for plants and alpha blending for water/glass/ice,
  *  - applies baked voxel light: sky light scales scene lighting (dark caves, day/night),
- *    block light (lamps, crystals) adds warm light independent of time of day.
- * Emissive blocks (lamps, conduits…) are textured but unlit.
+ *    block light (lamps, crystals, lava) adds warm light independent of time of day,
+ *  - wind, water animation, held light (always on, as before),
+ *  - plus optional shader-pack effects switched by `#define`s: atmospheric fog, water reflections,
+ *    wet surfaces, glow, foliage light, and on Ultra per-pixel normal/roughness/specular detail.
+ * Emissive blocks (lamps, conduits, lava…) are textured but unlit.
  */
 export function applyVoxelMaterial(
   mat: THREE.MeshLambertMaterial | THREE.MeshBasicMaterial,
   atlas: THREE.DataArrayTexture,
-  uniforms: { uNight: { value: number }; uTime: { value: number }; uHeld: { value: THREE.Vector4 }; uHeldColor: { value: THREE.Color } },
+  uniforms: VoxelUniforms,
   kind: 'opaque' | 'translucent' | 'emissive',
+  features: () => ShaderFeatures,
 ) {
   const lit = kind !== 'emissive';
   const cut = kind === 'translucent' ? '0.02' : '0.5';
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uNight = uniforms.uNight;
-    shader.uniforms.uTime = uniforms.uTime;
-    shader.uniforms.uHeld = uniforms.uHeld;
-    shader.uniforms.uHeldColor = uniforms.uHeldColor;
+    const fx = features();
+    Object.assign(shader.uniforms, uniforms);
     shader.uniforms.uAtlas = { value: atlas };
-    shader.vertexShader = shader.vertexShader
+    const defs = defines(fx, kind);
+    shader.vertexShader = defs + shader.vertexShader
       .replace('#include <common>', `#include <common>
         uniform float uTime;
         varying vec3 vWorld;
+        varying vec3 vWN;
         attribute vec2 tuv;
         attribute float layer;
         varying vec2 vTexUv;
@@ -38,6 +86,7 @@ export function applyVoxelMaterial(
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vTexUv = tuv;
         vLayer = layer;
+        vWN = normal;
         vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vWorld = wp;
         // Wind: plants sway from the root (top vertices only), leaves rustle gently. World-space phase
@@ -56,38 +105,113 @@ export function applyVoxelMaterial(
         }
         ${lit ? `vSky = pow(0.82, (1.0 - light.x) * 15.0) * step(0.03, light.x);
         vBlock = pow(0.84, (1.0 - light.y) * 15.0) * step(0.03, light.y);` : ''}`);
-    shader.fragmentShader = shader.fragmentShader
+
+    shader.fragmentShader = defs + shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform highp sampler2DArray uAtlas;
+        #ifdef FX_DETAIL
+        uniform highp sampler2DArray uSurface;
+        #endif
         uniform float uNight;
         uniform float uTime;
         uniform vec4 uHeld;
         uniform vec3 uHeldColor;
         varying vec3 vWorld;
+        varying vec3 vWN;
         varying vec2 vTexUv;
         varying float vLayer;
-        ${lit ? 'varying float vSky;\nvarying float vBlock;' : ''}`)
+        ${lit ? 'varying float vSky;\nvarying float vBlock;' : ''}
+        ${GLSL_COMMON}`)
       .replace('#include <map_fragment>', `
         float lyr = floor(vLayer + 0.5);
         vec2 tuv2 = vTexUv;
         bool water = ${isLayer('lyr', TEX.water)};
+        bool lava = ${isLayer('lyr', TEX.lava)};
+        bool leafy = ${isLayer('lyr', TEX.leaves, TEX.tall_grass, TEX.red_flower, TEX.blue_flower, TEX.wheat, TEX.wheat_sprout, TEX.alien_cap)};
         if (water) tuv2 += vec2(uTime * 0.035, uTime * 0.05);
+        if (lava) tuv2 += vec2(uTime * 0.012, -uTime * 0.02);
         vec4 texel = texture(uAtlas, vec3(tuv2, lyr));
+        vec3 nW = normalize(vWN);
+        vec3 V = normalize(vWorld - cameraPosition);
+        float waterF = 0.0; vec3 waterRefl = vec3(0.0); float glint = 0.0; float wet = 0.0; float rough = 0.9; float specK = 0.0;
         if (water) {
           // A second, faster layer of ripples drifting the other way + a moving glint.
           vec4 flow = texture(uAtlas, vec3(vTexUv * 0.8 + vec2(-uTime * 0.07, uTime * 0.025), ${f(TEX.water_flow)}));
           texel.rgb = mix(texel.rgb, flow.rgb, flow.a * 0.7);
-          float glint = pow(max(0.0, sin(vWorld.x * 1.3 + uTime * 1.7) * sin(vWorld.z * 1.1 - uTime * 1.3)), 12.0);
-          texel.rgb += glint * 0.35;
+          #ifndef FX_WATER
+          float g0 = pow(max(0.0, sin(vWorld.x * 1.3 + uTime * 1.7) * sin(vWorld.z * 1.1 - uTime * 1.3)), 12.0);
+          texel.rgb += g0 * 0.35;
+          #endif
           texel.a = min(1.0, texel.a + flow.a * 0.25);
+          #ifdef FX_WATER
+          // Wave normal from a few travelling sine waves (more on Ultra), then Fresnel sky reflection + sun glint.
+          vec3 wn = nW;
+          if (nW.y > 0.5) wn = waterNormal(vWorld.xz, uTime);
+          vec3 R = reflect(V, wn);
+          float fres = 0.02 + 0.98 * pow(1.0 - max(dot(-V, wn), 0.0), 5.0);
+          waterF = mix(0.25, 0.92, fres);
+          waterRefl = skyColor(R);
+          glint = pow(max(dot(R, uSunDir), 0.0), 260.0) * 5.0 + pow(max(dot(R, uSunDir), 0.0), 40.0) * 0.25;
+          texel.rgb *= vec3(0.75, 0.88, 0.95);
+          texel.a = mix(texel.a, 0.94, fres * 0.7);
+          #endif
         }
         if (texel.a < ${cut}) discard;
-        ${kind === 'emissive' ? 'texel.rgb *= 0.9 + 0.1 * sin(uTime * 2.3 + vWorld.x * 0.7 + vWorld.y * 0.5 + vWorld.z * 0.6);' : ''}
+        ${kind === 'emissive' ? `
+        texel.rgb *= 0.9 + 0.1 * sin(uTime * 2.3 + vWorld.x * 0.7 + vWorld.y * 0.5 + vWorld.z * 0.6);
+        if (lava) texel.rgb *= 1.0 + 0.25 * sin(uTime * 1.7 + vWorld.x * 0.9 + vWorld.z * 0.7);
+        #ifdef FX_GLOW
+        texel.rgb *= 1.25;
+        #endif
+        #ifdef FX_HDR
+        // Over-bright small light sources so bloom catches them (tone mapping keeps them in range).
+        // Lava covers big areas, so it only gets a gentle lift — otherwise whole caves would white out.
+        texel.rgb *= 1.0 + (lava ? 0.12 : 0.7) * smoothstep(0.6, 0.95, max(texel.r, max(texel.g, texel.b)));
+        #endif` : ''}
+        #ifdef FX_FOLIAGE
+        if (leafy) {
+          // Natural colour variation per block so forests are not one flat green.
+          float hv = hash12(floor(vWorld.xz) + floor(vWorld.y) * 7.13);
+          texel.rgb *= vec3(0.9 + 0.18 * hv, 0.93 + 0.12 * (1.0 - hv), 0.9 + 0.08 * hv);
+        }
+        #endif
+        #ifdef FX_DETAIL
+        // Ultra: per-pixel normal + roughness + specular from the procedural surface maps.
+        vec4 surf = texture(uSurface, vec3(tuv2, lyr));
+        rough = surf.b; specK = surf.a;
+        if (!leafy) {
+          vec3 T = abs(nW.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+          vec3 B = abs(nW.y) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+          vec2 d2 = (surf.rg * 2.0 - 1.0) * 0.9;
+          nW = normalize(nW + T * d2.x + B * d2.y);
+        }
+        #endif
+        #ifdef FX_WET
+        ${lit ? `if (uRain > 0.01) { // uniform branch: costs nothing in dry weather
+          wet = uRain * smoothstep(0.5, 0.9, nW.y) * smoothstep(0.55, 0.9, vSky) * (leafy ? 0.4 : 1.0);
+          texel.rgb *= 1.0 - 0.3 * wet;
+        }` : ''}
+        #endif
         diffuseColor *= texel;`);
+
+    if (kind !== 'emissive') {
+      // Ultra: feed the perturbed normal into the Lambert lights (view space).
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        #ifdef FX_DETAIL
+        normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+        #endif`);
+    }
+
     if (lit) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
         float caveFloor = 0.045;
-        outgoingLight = outgoingLight * max(vSky, caveFloor) + diffuseColor.rgb * vBlock * vec3(1.0, 0.86, 0.62) * (0.85 + 0.35 * uNight);
+        #ifdef FX_GLOW
+        // Hotter, warmer falloff near light sources.
+        vec3 blockLight = diffuseColor.rgb * (vBlock * 0.8 + vBlock * vBlock * 0.6) * vec3(1.0, 0.8, 0.52) * (0.85 + 0.35 * uNight);
+        #else
+        vec3 blockLight = diffuseColor.rgb * vBlock * vec3(1.0, 0.86, 0.62) * (0.85 + 0.35 * uNight);
+        #endif
+        outgoingLight = outgoingLight * max(vSky, caveFloor) + blockLight;
         // Hand-held light (torch, photon saber…): smooth falloff around the player, strongest in the dark.
         if (uHeld.w > 0.0) {
           float hd = distance(vWorld, uHeld.xyz);
@@ -95,8 +219,36 @@ export function applyVoxelMaterial(
           float dark = 1.0 - clamp(max(vSky, vBlock) * (1.0 - uNight * 0.85), 0.0, 1.0);
           outgoingLight += diffuseColor.rgb * uHeldColor * hl * (0.25 + 0.95 * dark);
         }
+        #ifdef FX_FOLIAGE
+        // Sunlight shining through leaves and grass when you look toward the sun.
+        if (leafy) outgoingLight += diffuseColor.rgb * uSunCol * pow(max(dot(V, uSunDir), 0.0), 3.0) * 0.6 * vSky * uDay;
+        #endif
+        #ifdef FX_DETAIL
+        {
+          vec3 Rd = reflect(V, nW);
+          float ndl = max(dot(nW, uSunDir), 0.0);
+          float shin = mix(256.0, 12.0, rough);
+          outgoingLight += uSunCol * pow(max(dot(Rd, uSunDir), 0.0), shin) * specK * (1.0 - rough) * 2.2 * ndl * vSky * uDay;
+        }
+        #endif
+        #ifdef FX_WET
+        if (wet > 0.01) {
+          float puddle = smoothstep(0.5, 0.72, vnoise(vWorld.xz * 0.35));
+          vec3 Rw = reflect(V, nW);
+          float fw = (0.04 + 0.96 * pow(1.0 - max(dot(-V, nW), 0.0), 5.0)) * (0.35 + 0.65 * puddle) * wet;
+          outgoingLight = mix(outgoingLight, skyColor(Rw) * vSky, clamp(fw, 0.0, 0.85));
+          outgoingLight += uSunCol * pow(max(dot(Rw, uSunDir), 0.0), 90.0) * wet * vSky * 0.6;
+        }
+        #endif
+        #ifdef FX_WATER
+        if (water) {
+          outgoingLight = mix(outgoingLight, waterRefl * max(vSky, 0.06), waterF * (0.35 + 0.65 * vSky));
+          outgoingLight += uSunCol * glint * vSky * uDay;
+        }
+        #endif
         #include <opaque_fragment>`);
     }
+    if (fx.on.fog) shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', fogFragment('vWorld'));
   };
-  mat.customProgramCacheKey = () => `voxel-${kind}`;
+  mat.customProgramCacheKey = () => `voxel-${kind}-${featureKey(features())}`;
 }

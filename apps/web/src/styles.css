@@ -354,3 +354,7 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .offhand-row { display: flex; align-items: center; gap: 10px; margin: -0.4em 0 0.8em; }
 .offhand-row .slot { width: 52px; height: 52px; flex: none; border-style: dashed; }
 .offhand-row small { color: var(--muted); }
+.fx-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 12px; margin-top: 6px; }
+.fx-list .toggle { display: block; }
+.fx-list .toggle.dim { opacity: 0.45; }
+.fx-list .fx-hint { display: block; color: var(--muted); font-size: 0.78em; margin-left: 1.6em; }

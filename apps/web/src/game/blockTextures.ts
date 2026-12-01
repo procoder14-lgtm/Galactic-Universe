@@ -260,6 +260,17 @@ R.chest_side = (x, y) => {
 };
 R.chest_top = (x, y) => (x === 0 || x === 15 || y === 0 || y === 15 ? hex(0x4a3018) : x === 1 || y === 1 ? hex(0xb08050) : shade(R.planks(y, x), 0.85));
 
+R.lava = (() => {
+  // Molten rock: bright yellow-orange flow lines with darker cooling crust patches.
+  const n = fbm(171, 0.15), c = vnoise(172, 4);
+  return (x, y) => {
+    const v = n(x, y), crust = c(x, y);
+    if (crust > 0.72) return hex(crust > 0.82 ? 0x3a1408 : 0x6a2008);
+    const flow = Math.abs(Math.sin((x * 0.6 + y + v * 5) * 0.8));
+    return ramp([0xc83008, 0xe84a10, 0xff6a1a, 0xff8c2a, 0xffb84a, 0xffe08a], v * 0.6 + flow * 0.4);
+  };
+})();
+
 // ── Ores: clumps with a dark rim and a bright highlight pixel, set into stone ──
 const ore = (color: number, seed: number, glow = false): Px => {
   const r = rng(seed);

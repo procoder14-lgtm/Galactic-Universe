@@ -229,3 +229,28 @@ test('gamepad controls and cinematic boss intro', async ({ page, context }, info
   await page.locator('.cinematic').click();
   await expect(page.locator('.boss-bar')).toBeVisible({ timeout: 8_000 });
 });
+
+test('shaders menu: switch Off / Lite / Fancy / Ultra in game without errors', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop-chrome', 'desktop only');
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto('/?debug=1');
+  await page.getByText('New World').click();
+  await page.locator('input[maxlength="32"]').fill('shader-seed');
+  await page.getByText('Create & Play').click();
+  await expect(page.locator('.hotbar')).toBeVisible({ timeout: 60_000 });
+  await page.evaluate(() => (window.__game as unknown as { uiAction(a: string): void }).uiAction('pause'));
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const level = () => page.evaluate(() => (window.__game as unknown as { hud: { shaderLevel: string } }).hud.shaderLevel);
+  for (const l of ['Fancy', 'Ultra', 'Off', 'Lite']) {
+    await page.getByRole('radiogroup', { name: 'Shader level' }).getByRole('radio', { name: new RegExp(`^${l}`) }).click();
+    await page.waitForTimeout(1500);
+    expect(await level()).toBe(l.toLowerCase());
+  }
+  // Individual effect switch.
+  await page.getByLabel('Water reflections').uncheck();
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window.__game as unknown as { fx: { on: Record<string, boolean> } }).fx.on.water)).toBe(false);
+  expect(errors).toEqual([]);
+});

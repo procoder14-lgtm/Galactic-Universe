@@ -1,11 +1,25 @@
 import type { Settings } from '../game/Game';
 import { PRESETS, detectDevice, type QualityPreset } from '../game/quality';
+import { EFFECTS, EFFECT_INFO, SHADER_LEVELS, defaultOn, recommendedShaderLevel, type ShaderEffect, type ShaderLevel } from '../game/shaders/config';
 
 const device = detectDevice();
+const recShader = recommendedShaderLevel(device);
+const LEVEL_TEXT: Record<ShaderLevel, string> = {
+  off: 'The original look. Fastest.',
+  lite: 'Cinematic colour, warm sunsets, blue moonlit nights, haze, reflective water, wet rain, glowing lights and leaves lit by the sun. Almost free — recommended for iPad and low-end computers.',
+  fancy: 'Lite + bloom, soft sun and moon shadows, anti-aliasing and light shafts. Needs a decent GPU.',
+  ultra: 'Fancy + detailed block surfaces (normal, roughness and specular maps), sharper shadows, SMAA, two cloud layers and advanced water. For strong desktops.',
+};
+const rank = (l: ShaderLevel) => SHADER_LEVELS.indexOf(l);
 
-export function SettingsPanel({ settings, onChange, onClose }: { settings: Settings; onChange: (s: Settings) => void; onClose: () => void }) {
+/** The game's live shader state (effects switched off by the governor this session). */
+export interface ShaderStatus { level?: string; reduced?: string[] }
+
+export function SettingsPanel({ settings, onChange, onClose, status }: { settings: Settings; onChange: (s: Settings) => void; onClose: () => void; status?: ShaderStatus }) {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => onChange({ ...settings, [k]: v });
   const q = PRESETS[settings.quality];
+  const sh = settings.shaders ?? { level: recShader, toggles: {} };
+  const setShaders = (v: Settings['shaders']) => onChange({ ...settings, shaders: v });
   const heavyOnWeak = device.recommended === 'low' && (settings.quality === 'high' || settings.quality === 'ultra');
   return (
     <div className="panel settings" role="dialog" aria-label="Settings">
@@ -31,6 +45,36 @@ export function SettingsPanel({ settings, onChange, onClose }: { settings: Setti
         <label className="toggle"><input type="checkbox" checked={settings.showStats} onChange={(e) => set('showStats', e.target.checked)} /> Show performance stats</label>
         <label className="range">Field of view <span>{settings.fov}°</span>
           <input type="range" min={55} max={100} value={settings.fov} onChange={(e) => set('fov', Number(e.target.value))} /></label>
+      </fieldset>
+      <fieldset>
+        <legend>Shaders</legend>
+        <div className="seg" role="radiogroup" aria-label="Shader level">
+          {SHADER_LEVELS.map((l) => (
+            <button key={l} role="radio" aria-checked={sh.level === l} className={sh.level === l ? 'on' : ''} onClick={() => setShaders({ ...sh, level: l })}>
+              {l[0].toUpperCase() + l.slice(1)}{l === recShader ? ' ★' : ''}
+            </button>
+          ))}
+        </div>
+        <p className="hint">{LEVEL_TEXT[sh.level]} Shaders are separate from the graphics preset above.</p>
+        {rank(sh.level) > rank(recShader) && <p className="warn">This is above what we recommend for this device. If it gets slow, the game switches the heaviest effects off by itself.</p>}
+        {status?.reduced && status.reduced.length > 0 && (
+          <p className="warn">To keep the game smooth, these were switched off: {status.reduced.map((e) => EFFECT_INFO[e as ShaderEffect]?.label ?? e).join(', ')}. Changing a setting here resets this.</p>
+        )}
+        {sh.level !== 'off' && (
+          <div className="fx-list">
+            {EFFECTS.map((e) => {
+              const avail = rank(sh.level) >= rank(EFFECT_INFO[e].level);
+              const on = sh.toggles[e] ?? defaultOn(e, device.touch);
+              return (
+                <label key={e} className={`toggle ${avail ? '' : 'dim'}`} title={EFFECT_INFO[e].hint}>
+                  <input type="checkbox" disabled={!avail} checked={avail && on} onChange={(ev) => setShaders({ ...sh, toggles: { ...sh.toggles, [e]: ev.target.checked } })} />
+                  {' '}{EFFECT_INFO[e].label}{!avail && <small> ({EFFECT_INFO[e].level[0].toUpperCase() + EFFECT_INFO[e].level.slice(1)})</small>}
+                  <small className="fx-hint">{EFFECT_INFO[e].hint}</small>
+                </label>
+              );
+            })}
+          </div>
+        )}
       </fieldset>
       <fieldset>
         <legend>Controls</legend>

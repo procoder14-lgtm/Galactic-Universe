@@ -19,7 +19,13 @@ import { AudioFx, type Sfx } from './audio';
 import { extrudedItem } from './itemSprites';
 import { CreatureView } from './creatures';
 import { Particles, Sky, Weather } from './effects';
-import { applyVoxelMaterial } from './lighting';
+import { applyVoxelMaterial, newVoxelUniforms } from './lighting';
+import { EFFECT_INFO, postWanted, resolveFeatures, type ShaderEffect, type ShaderFeatures, type ShaderSettings } from './shaders/config';
+import { installGrading } from './shaders/glsl';
+import { updateEnvironment } from './shaders/env';
+import { ShaderGovernor } from './shaders/governor';
+import { surfaceTextureArray } from './shaders/surface';
+import type { PostFX } from './shaders/post';
 import { blockTextureArray } from './blockTextures';
 import { LodManager } from './lod';
 import { SHIP, buildShipMesh } from './ship';
@@ -47,6 +53,8 @@ export interface Settings {
   serverUrl: string;
   uiScale: number;
   distantTerrain: boolean;
+  /** Shader pack level + per-effect switches (separate from the quality preset). */
+  shaders: ShaderSettings;
 }
 
 export interface ChatLine { from: string; text: string; at: number }
@@ -81,6 +89,9 @@ export interface Hud {
   piloting: { speed: number; altitude: number } | null;
   op: { name: string; icon: string; text: string; status: string; distance: number | null; marker: { x: number; y: number; edge: boolean } | null; owner?: string } | null;
   cinematic: { title: string; subtitle: string; k: number } | null;
+  /** Shader pack level actually running, and effects the governor turned off this session. */
+  shaderLevel?: string;
+  shaderReduced?: string[];
   boss: { name: string; hp: number; max: number } | null;
   exo: {
     suit: SuitId; energy: number; maxEnergy: number; shield: number; maxShield: number; overshield: number; veiled: boolean;
@@ -218,7 +229,20 @@ export class Game {
   private remotes = new Map<string, RemotePlayer>();
   private myId: string | null = null;
   private wasInWater = false;
-  private lightUniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uHeld: { value: new THREE.Vector4(0, 0, 0, 0) }, uHeldColor: { value: new THREE.Color(0, 0, 0) } };
+  private lightUniforms = newVoxelUniforms();
+  /** Shader pack: which effects are running, the governor that can switch heavy ones off, and the voxel materials. */
+  fx: ShaderFeatures;
+  private governor = new ShaderGovernor();
+  private govT = 0;
+  private shaderFailed = false;
+  private voxelMats: THREE.Material[] = [];
+  private shaderKey = '';
+  private planetSun = new THREE.Color();
+  /** Post-processing chain (Fancy/Ultra) and whether it failed on this device. */
+  private post: PostFX | null = null;
+  private postKey = '';
+  private postFailed = false;
+  private shadowKey = '';
   private lastFogWeather = 0;
 
   constructor(private canvas: HTMLCanvasElement, private opts: GameOptions) {
@@ -231,7 +255,14 @@ export class Game {
     this.playTime = save.playTime;
     this.crops = { ...save.crops };
 
+    installGrading();
+    this.fx = this.computeFx(settings);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: q.antialias, powerPreference: 'default', stencil: false });
+    // Never let a shader break the game: if any program fails to compile, fall back to shaders Off.
+    this.renderer.debug.onShaderError = (gl, program, vs, fs) => {
+      console.error('[shaders] compile error — falling back to Off', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs));
+      this.shaderFailed = true;
+    };
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.maxPixelRatio));
     this.renderer.shadowMap.enabled = q.shadows;
@@ -244,6 +275,7 @@ export class Game {
     this.scene.fog = new THREE.Fog(planet.fog, 1, 2);
 
     // Ambient light picks up the planet's sky colour (warm Rubra, violet Umbra…).
+    this.planetSun = new THREE.Color(planet.sunColor);
     this.hemi = new THREE.HemisphereLight(new THREE.Color(0xffffff).lerp(new THREE.Color(planet.sky), 0.28), 0x8a8070, 1.6);
     this.sun = new THREE.DirectionalLight(planet.sunColor, 1.6);
     if (q.shadows) {
@@ -262,9 +294,10 @@ export class Game {
       translucent: new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 1, depthWrite: false }),
       emissive: new THREE.MeshBasicMaterial({ vertexColors: true }),
     };
-    applyVoxelMaterial(materials.opaque, atlas, this.lightUniforms, 'opaque');
-    applyVoxelMaterial(materials.translucent, atlas, this.lightUniforms, 'translucent');
-    applyVoxelMaterial(materials.emissive, atlas, this.lightUniforms, 'emissive');
+    applyVoxelMaterial(materials.opaque, atlas, this.lightUniforms, 'opaque', () => this.fx);
+    applyVoxelMaterial(materials.translucent, atlas, this.lightUniforms, 'translucent', () => this.fx);
+    applyVoxelMaterial(materials.emissive, atlas, this.lightUniforms, 'emissive', () => this.fx);
+    this.voxelMats = [materials.opaque, materials.translucent, materials.emissive];
 
     this.world = new World(opts.net ? opts.net.welcome.seed : planetSeed(save), planet.id);
     if (opts.net) {
@@ -286,6 +319,10 @@ export class Game {
     this.sky = new Sky(skyColor.clone(), new THREE.Color(planet.fog), q.clouds, q.stars, planet.kind === 'station');
     if (opts.net) this.sky.time = opts.net.welcome.time ?? this.sky.time;
     this.scene.add(this.sky.dome, this.sky.stars, this.sky.clouds);
+    this.sky.setFar(this.camera.far);
+    this.lod.setFx(this.lightUniforms, () => this.fx);
+    this.voxelMats.push(this.lod.material);
+    this.applyShaders();
     if (q.weather && (planet.id === 'verdania' || planet.id === 'glacius')) {
       this.weather = new Weather(q.particles * 6, planet.id === 'glacius');
       this.scene.add(this.weather.points);
@@ -340,7 +377,7 @@ export class Game {
     this.hud = {
       loading: true, loadingProgress: 0, vitals: { ...this.vitals }, mode: this.mode, inventory: this.inventory.snapshot(),
       selected: this.inventory.selected, camera: 'first', flying: false, fps: 0, renderScale: 1, pos: [0, 0, 0], target: null,
-      breakProgress: 0, toasts: [], dead: false, nearStation: false, nearBench: false, scoped: false, timeLabel: '', weather: 'Clear',
+      breakProgress: 0, toasts: [], dead: false, nearStation: false, nearBench: false, scoped: false, shaderLevel: this.fx.level, shaderReduced: [], timeLabel: '', weather: 'Clear',
       stats: { chunks: 0, triangles: 0, drawCalls: 0, lodTiles: 0 }, online: opts.net ? { status: 'connected', players: this.remotes.size + 1 } : null,
       chat: [], underwater: false, piloting: null, op: null, cinematic: null, boss: null, exo: null as unknown as Hud['exo'], players: [], tradeOffers: [],
     };
@@ -390,6 +427,8 @@ export class Game {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.detachInput();
+    this.post?.dispose();
+    this.post = null;
     // The network client is owned by the App session (closed on quit), not by the engine.
     this.opts.net && (this.opts.net.client.onMessage = this.opts.net.client.onStatus = undefined);
     this.chunks.dispose();
@@ -427,6 +466,7 @@ export class Game {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.post?.setSize(w, h);
   };
 
   private onVisibility = () => {
@@ -476,6 +516,144 @@ export class Game {
     this.dynRes.max = 1;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, q.maxPixelRatio) * this.dynRes.scale);
     if (this.creatureSim) this.creatureSim.max = q.creatures;
+    this.governor.reset();
+    this.applyShaders();
+  }
+
+  // ───────────────────────── shader pack ─────────────────────────
+
+  private computeFx(s: Settings): ShaderFeatures {
+    const level = this.shaderFailed ? 'off' : s.shaders?.level ?? 'lite';
+    return resolveFeatures({ level, toggles: s.shaders?.toggles ?? {} }, !!this.opts?.touch, this.governor.disabled);
+  }
+
+  /** Recompute the running effects and update everything that depends on them (only when they change). */
+  applyShaders() {
+    this.fx = this.computeFx(this.opts.settings);
+    const key = `${this.fx.level}|${Object.entries(this.fx.on).filter(([, v]) => v).map(([k]) => k).join(',')}`;
+    if (key === this.shaderKey) return;
+    this.shaderKey = key;
+    this.renderer.toneMapping = this.fx.on.grading ? THREE.CustomToneMapping : THREE.NoToneMapping;
+    this.sky.setFx(this.fx.on.sky, this.fx.on.clouds);
+    // Ultra: generate the surface maps once, the first time they are needed.
+    if (this.fx.on.detail && !this.lightUniforms.uSurface.value) {
+      try { this.lightUniforms.uSurface.value = surfaceTextureArray(); } catch (e) { console.error('[shaders] surface maps failed', e); this.governor.disabled.add('detail'); this.fx = this.computeFx(this.opts.settings); }
+    }
+    this.setupShadows();
+    for (const m of this.voxelMats) m.needsUpdate = true;
+    this.setupPost();
+    if (this.hud) { this.hud.shaderLevel = this.fx.level; this.emit(); } // hud doesn't exist yet during construction
+  }
+
+  /**
+   * Shadows: with shaders Off the quality preset decides (as before); otherwise the shader level does —
+   * soft PCF shadows on Fancy, a bigger, sharper map covering more ground on Ultra.
+   */
+  private setupShadows() {
+    const q = PRESETS[this.opts.settings.quality];
+    const touch = !!this.opts.touch;
+    const level = this.fx.level;
+    const on = level === 'off' ? q.shadows : this.fx.on.shadows;
+    const size = level === 'ultra' ? (touch ? 2048 : 4096) : level === 'fancy' ? (touch ? 1024 : 2048) : Math.max(1024, q.shadowMapSize);
+    const half = level === 'ultra' ? 56 : 40;
+    const key = `${on}|${size}|${half}`;
+    if (key === this.shadowKey) return;
+    this.shadowKey = key;
+    this.renderer.shadowMap.enabled = on;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    const sh = this.sun.shadow;
+    this.sun.castShadow = on;
+    if (on) {
+      if (sh.mapSize.x !== size) { sh.map?.dispose(); sh.map = null; sh.mapSize.set(size, size); }
+      const c = sh.camera;
+      c.left = c.bottom = -half; c.right = c.top = half; c.near = 1; c.far = 200;
+      c.updateProjectionMatrix();
+      sh.bias = -0.0006;
+      sh.normalBias = level === 'ultra' ? 0.035 : 0.05;
+      sh.radius = level === 'off' ? 1 : level === 'ultra' ? 2 : 3; // softer edges
+    }
+    this.chunks.setShadows(on);
+    // Every lit material must be recompiled for the change.
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (m) for (const mm of Array.isArray(m) ? m : [m]) mm.needsUpdate = true;
+    });
+  }
+
+  /** (Re)build the post-processing chain when the effects that need it change. Never throws. */
+  private setupPost() {
+    const want = !this.postFailed && postWanted(this.fx);
+    const key = want ? `${this.fx.level}|${this.fx.on.bloom}|${this.fx.on.aa}|${this.fx.on.godrays}` : '';
+    if (key === this.postKey) return;
+    this.postKey = key;
+    this.post?.dispose();
+    this.post = null;
+    if (!want) return;
+    // Loaded on demand, so Off/Lite players never download the post-processing code.
+    const fx = this.fx;
+    import('./shaders/post').then(({ PostFX: P }) => {
+      if (this.disposed || this.postKey !== key) return; // settings changed meanwhile
+      try {
+        this.post = new P(this.renderer, this.scene, this.camera, fx, !!this.opts.touch);
+      } catch (e) {
+        console.error('[shaders] post-processing unavailable', e);
+        this.postFailed = true;
+        this.post = null;
+      }
+    }).catch((e) => { console.error('[shaders] could not load post-processing', e); this.postFailed = true; });
+  }
+
+  /** Draw the frame: through the post chain when there is one, directly otherwise (and as a fallback). */
+  private renderFrame(dt: number) {
+    if (this.post) {
+      try {
+        if (this.fx.on.godrays) this.updateGodrays();
+        this.post.render(dt);
+        return;
+      } catch (e) {
+        console.error('[shaders] post-processing failed — rendering without it', e);
+        this.post.dispose();
+        this.post = null;
+        this.postFailed = true;
+        this.toast('Bloom/anti-aliasing failed on this device and were switched off', 'warn');
+      }
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private godV = new THREE.Vector3();
+  private godUv = new THREE.Vector2();
+  private updateGodrays() {
+    const sd = this.sky.sunDirection(this.godV);
+    const d = this.sky.daylight;
+    if (sd.y < -0.02 || d < 0.05 || this.isStation) { this.post!.setSun(null, 0, this.sky.sunColor); return; }
+    const camDir = this.camera.getWorldDirection(tmpV2.set(0, 0, 0));
+    const facing = camDir.dot(sd);
+    const p = this.godV.copy(this.camera.position).addScaledVector(sd, 200).project(this.camera);
+    if (facing <= 0.1 || p.z > 1) { this.post!.setSun(null, 0, this.sky.sunColor); return; }
+    this.godUv.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
+    const edge = Math.max(Math.abs(p.x), Math.abs(p.y));
+    const strength = 0.55 * Math.min(1, d * 1.5) * THREE.MathUtils.clamp(1.6 - edge, 0, 1) * (this.weather?.raining ? 0.3 : 1);
+    this.post!.setSun(this.godUv, strength, this.sky.sunColor);
+  }
+
+  /** Called about once a second: let the governor switch off heavy effects if we can't hold the frame rate. */
+  private governShaders(dt: number) {
+    if (this.shaderFailed && this.fx.level !== 'off') {
+      this.applyShaders();
+      this.toast('A graphics effect failed on this device — shaders switched off', 'warn');
+      return;
+    }
+    this.govT += dt;
+    if (this.govT < 1) return;
+    const step = this.govT;
+    this.govT = 0;
+    const off = this.governor.check(this.dynRes.fps, this.dynRes.target, this.dynRes.scale <= this.dynRes.min + 0.01, this.fx, step);
+    if (off) {
+      this.applyShaders();
+      this.toast(`Graphics: turned off ${EFFECT_INFO[off].label.toLowerCase()} to keep the game smooth`);
+      this.hud.shaderReduced = [...this.governor.disabled] as ShaderEffect[];
+    }
   }
 
   /** Fog hides the far edge: the detailed area without LOD, or the LOD ring when enabled. */
@@ -489,6 +667,7 @@ export class Game {
     fog.near = near * (1 - weather * 0.6);
     this.camera.far = Math.max(300, far + 50);
     this.camera.updateProjectionMatrix();
+    this.sky?.setFar(this.camera.far);
   }
 
   // ───────────────────────── actions from UI / keys ─────────────────────────
@@ -861,7 +1040,7 @@ export class Game {
         if (!this.opts.net) { this.setupOutpost(); this.setupShip(); }
       }
       this.updateCamera(dt);
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame(dt);
       this.hudT += dt;
       if (this.hudT > 0.2) { this.hudT = 0; this.emit(); }
       return;
@@ -913,6 +1092,7 @@ export class Game {
     this.saveT += dt;
     if (this.saveT > 30) { this.saveT = 0; this.saveNow(); }
 
+    this.governShaders(dt);
     // Dynamic resolution
     if (this.dynRes.update(dt)) {
       const q = PRESETS[this.opts.settings.quality];
@@ -920,7 +1100,7 @@ export class Game {
       this.onResize();
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame(dt);
 
     this.hudT += dt;
     if (this.hudT > 0.12) { this.hudT = 0; this.refreshHud(); }
@@ -1709,8 +1889,11 @@ export class Game {
   }
 
   private inWater(yOffset = 0.4): boolean {
-    return this.world.getBlock(Math.floor(this.body.x), Math.floor(this.body.y + yOffset), Math.floor(this.body.z)) === Block.Water;
+    const b = this.world.getBlock(Math.floor(this.body.x), Math.floor(this.body.y + yOffset), Math.floor(this.body.z));
+    return b === Block.Water || b === Block.Lava; // lava is a (thick, painful) liquid too
   }
+
+  private lavaT = 0;
 
   private updateMovement(dt: number) {
     if (this.piloting && this.ship) { this.updateShip(dt); return; }
@@ -1805,6 +1988,12 @@ export class Game {
     const before = this.vitals.health;
     tickVitals(this.vitals, dt, this.vitalsInput, this.vitalsAcc);
     if (this.vitals.health < before) this.audio.play('hurt');
+    // Lava burns: 2 damage every half second while you stand in it.
+    const fx = Math.floor(this.body.x), fz = Math.floor(this.body.z);
+    if (this.world.getBlock(fx, Math.floor(this.body.y + 0.2), fz) === Block.Lava || this.world.getBlock(fx, Math.floor(this.body.y + 1.2), fz) === Block.Lava) {
+      this.lavaT -= dt;
+      if (this.lavaT <= 0) { this.lavaT = 0.5; this.hurt(2); this.particles.burst(fx, Math.floor(this.body.y), fz, 0xff7a20, 6); }
+    } else this.lavaT = 0;
     if (this.vitals.health <= 0 && !this.hud.dead) this.die();
   }
 
@@ -1841,7 +2030,7 @@ export class Game {
   private updateInteraction(dt: number) {
     if (this.piloting) { this.highlight.visible = false; this.crack.visible = false; this.hudTarget = null; return; }
     const { origin, dir, extra } = this.cameraRay();
-    this.target = raycastVoxels(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, PLAYER.reach + extra, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== Block.Water);
+    this.target = raycastVoxels(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, PLAYER.reach + extra, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== Block.Water && id !== Block.Lava);
     if (this.target && extra > 0) {
       const t = this.target;
       const eyeDist = Math.hypot(t.x + 0.5 - this.body.x, t.y + 0.5 - this.body.y - PLAYER.eyeHeight, t.z + 0.5 - this.body.z);
@@ -2213,11 +2402,13 @@ export class Game {
 
   private updateLighting() {
     const d = this.sky.daylight;
-    this.sky.sunDirection(tmpV);
-    this.sun.position.set(this.body.x + tmpV.x * 80, this.body.y + tmpV.y * 80, this.body.z + tmpV.z * 80);
-    this.sun.target.position.set(this.body.x, this.body.y, this.body.z);
-    this.sun.intensity = 1.8 * d * (this.weather?.raining ? 0.5 : 1);
-    this.hemi.intensity = 0.45 + 1.35 * d;
+    const sh = this.sun.castShadow ? this.sun.shadow : null;
+    updateEnvironment({
+      sky: this.sky, sun: this.sun, hemi: this.hemi, renderer: this.renderer, u: this.lightUniforms,
+      planetSun: this.planetSun, rain: this.weather && !this.weather.snow ? this.weather.intensity : 0, raining: !!this.weather?.raining,
+      realistic: this.fx.on.sky, player: tmpV.set(this.body.x, this.body.y, this.body.z),
+      shadowHalf: sh ? sh.camera.right : 0, shadowMap: sh ? sh.mapSize.x : 0,
+    });
     this.lightUniforms.uNight.value = 1 - d;
     this.lightUniforms.uTime.value = (performance.now() / 1000) % 3600;
     // Held light source: torches flicker, sabers hum steadily.

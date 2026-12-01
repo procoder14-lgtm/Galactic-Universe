@@ -67,7 +67,7 @@ export function tryBreak(world: World, a: ActorState, x: number, y: number, z: n
   const def = blockDef(id);
   if (!Number.isFinite(def.hardness) && a.mode !== 'creative') return { ok: false, reason: 'unbreakable' };
   if (id === Block.Bedrock && y === 0) return { ok: false, reason: 'unbreakable' };
-  if (id === Block.Water) return { ok: false, reason: 'cannot break liquid' };
+  if (id === Block.Water || id === Block.Lava) return { ok: false, reason: 'cannot break liquid' };
   const drops = a.mode === 'survival' ? dropsFor(id, x, y, z) : [];
   world.setBlock(x, y, z, Block.Air);
   for (const d of drops) a.inventory.add(d.item, d.count);
@@ -108,7 +108,7 @@ export function tryPlace(
   if (!inReach(a, x, y, z)) return { ok: false, reason: 'out of reach' };
   const existing = world.getBlock(x, y, z);
   if (existing === -1) return { ok: false, reason: 'chunk not loaded' };
-  if (existing !== Block.Air && existing !== Block.Water) return { ok: false, reason: 'space occupied' };
+  if (existing !== Block.Air && existing !== Block.Water && existing !== Block.Lava) return { ok: false, reason: 'space occupied' };
   const placed = def.places;
   if (placed === Block.Torch) {
     if (!isSolid(world.getBlock(x, y - 1, z))) return { ok: false, reason: 'torches stand on solid ground' };
@@ -121,7 +121,7 @@ export function tryPlace(
   const neighbours = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
   const attached = neighbours.some(([dx, dy, dz]) => {
     const n = world.getBlock(x + dx, y + dy, z + dz);
-    return n > 0 && n !== Block.Water;
+    return n > 0 && n !== Block.Water && n !== Block.Lava;
   });
   if (!attached) return { ok: false, reason: 'nothing to attach to' };
   if (a.mode === 'survival') a.inventory.remove(item, 1);

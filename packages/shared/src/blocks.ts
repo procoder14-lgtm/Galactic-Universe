@@ -43,6 +43,7 @@ export enum Block {
   Workbench = 41,
   Torch = 42,
   Chest = 43,
+  Lava = 44,
 }
 
 export interface BlockDef {
@@ -107,6 +108,7 @@ export const BLOCKS: Record<number, BlockDef> = {
   [Block.Workbench]: d(Block.Workbench, 'Crafting Table', 0xb08050, 0x8a6a42, 0x8a6a42, { hardness: 1.2 }),
   [Block.Torch]: d(Block.Torch, 'Torch', 0xffb050, 0x8a6a42, 0x8a6a42, { solid: false, transparent: true, plant: true, emissive: true, hardness: 0.02, drop: 'torch' }),
   [Block.Chest]: d(Block.Chest, 'Loot Chest', 0xa87a40, 0x8a6030, 0x8a6030, { hardness: 0.8 }),
+  [Block.Lava]: d(Block.Lava, 'Lava', 0xff6a1a, 0xff5a10, 0xe84a10, { solid: false, emissive: true, hardness: Infinity, drop: null }),
   [Block.AlienMoss]: d(Block.AlienMoss, 'Alien Moss', 0x8a4fd0, 0x5a4a6a, 0x5a4a6a, { hardness: 0.6, drop: 'dirt' }),
   [Block.Basalt]: d(Block.Basalt, 'Basalt', 0x3c3a40, 0x36343a, 0x302e34, { hardness: 1.8 }),
   [Block.WheatSprout]: d(Block.WheatSprout, 'Wheat Sprout', 0x6ab040, 0x6ab040, 0x6ab040, {

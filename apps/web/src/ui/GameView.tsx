@@ -189,7 +189,7 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
               </div>
             </div>
           )}
-          {overlay === 'settings' && <div className="modal-backdrop"><SettingsPanel settings={settings} onChange={onSettings} onClose={() => setOverlay('pause')} /></div>}
+          {overlay === 'settings' && <div className="modal-backdrop"><SettingsPanel settings={settings} onChange={onSettings} onClose={() => setOverlay('pause')} status={{ level: hud.shaderLevel, reduced: hud.shaderReduced }} /></div>}
           {overlay === 'help' && <div className="modal-backdrop"><HelpPanel onClose={() => setOverlay('pause')} /></div>}
           {hud.dead && (
             <div className="modal-backdrop death">

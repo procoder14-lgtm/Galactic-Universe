@@ -192,6 +192,12 @@ export class ChunkManager {
     add(mesh.translucent, this.materials.translucent, 'translucent');
   }
 
+  /** Turn shadow casting/receiving on or off for all terrain (shader pack can change this at run time). */
+  setShadows(on: boolean) {
+    this.castShadows = on;
+    for (const r of this.renders.values()) for (const m of r.meshes) if (m.name === 'opaque') { m.castShadow = on; m.receiveShadow = on; }
+  }
+
   private rebuildQueue() {
     const { cx, cz } = this.center;
     const R = this.radius + 1; // generate one ring beyond the visible radius for meshing borders

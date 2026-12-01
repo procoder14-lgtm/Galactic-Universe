@@ -23,6 +23,7 @@ for (const def of Object.values(BLOCKS)) {
 PASS[Block.Air] = 1;
 EMIT[Block.Lamp] = 15;
 EMIT[Block.Torch] = 14;
+EMIT[Block.Lava] = 15;
 EMIT[Block.CrystalOre] = 7;
 EMIT[Block.Conduit] = 12;
 EMIT[Block.Reactor] = 15;

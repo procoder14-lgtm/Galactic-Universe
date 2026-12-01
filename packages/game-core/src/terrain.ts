@@ -124,7 +124,8 @@ export class TerrainGenerator {
             if (p.id === 'rubra' && r > 0.985 && y < 50) id = Block.IronOre;
           }
           if (id !== Block.Air && id !== Block.Bedrock && id !== p.liquid && ((ravine >= 0 && y >= ravine) || this.isCave(x, y, z, h, entrance))) {
-            id = Block.Air;
+            // Deep caves (and the floors of Rubra's ravines) hold glowing lava pools.
+            id = y <= 8 || (p.id === 'rubra' && ravine >= 0 && y <= ravine + 1 && y < h - 10) ? Block.Lava : Block.Air;
           }
           out[blockIndex(lx, y, lz)] = id;
         }
