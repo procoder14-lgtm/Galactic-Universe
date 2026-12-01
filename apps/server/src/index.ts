@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { PlanetId, ServerMessage } from '@galactic/shared';
+import { PROTOCOL_VERSION, type PlanetId, type ServerMessage } from '@galactic/shared';
 import { seedFromString } from '@galactic/game-core';
 import { Room, parseClientMessage, type Identity } from './room.js';
 import { createStore, type Store } from './store.js';
