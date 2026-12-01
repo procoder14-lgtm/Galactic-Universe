@@ -1,10 +1,10 @@
 import {
   CHUNK_SIZE, MAX_PLAYERS_PER_ROOM, PLAYER, PROTOCOL_VERSION,
-  type ClientMessage, type PlanetId, type PlayerState, type ServerMessage, type TradeItem, type Vec3,
+  type ClientMessage, type CreatureFx, type PlanetId, type PlayerState, type ServerMessage, type TradeItem, type Vec3,
 } from '@galactic/shared';
 import { Block, RECIPES, itemDef } from '@galactic/shared';
 import {
-  CreatureSim, Inventory, MELEE_RANGE, World, chunkKey, craft, creatureToNet, eat as eatFood, growCrops, isRanged,
+  CREATURE_KINDS, CreatureSim, Inventory, droidHarvest, MELEE_RANGE, World, chunkKey, craft, creatureToNet, eat as eatFood, growCrops, isRanged,
   meleeCooldown, meleeDamage, pelletDirs, raycastVoxels, DROID_KINDS, tickVitals, tryBreak, tryPlace, worldToChunk, type ActorState,
   ABILITIES, SUITS, absorbDamage, castAbility, damageMultiplier, newCombatState, tickCombat, type CombatState, type SuitId,
   XP_REWARDS, addXp, newProgression, rankUpAbility, rareDrop, upgradeWeapon, weaponBonus, type AbilityId,
@@ -62,7 +62,7 @@ export interface RoomSnapshot {
 export interface Identity { accountId: string; name: string; record: PlayerRecord | null; profile?: Profile | null }
 
 /** Credits per kill in multiplayer (operations pay more). */
-export const KILL_CREDITS: Record<string, number> = { grazer: 1, scuttler: 4, stalker: 8, drone: 6, brute: 15, warden: 120 };
+export const KILL_CREDITS: Record<string, number> = { grazer: 1, scuttler: 4, stalker: 8, drone: 6, brute: 15, warden: 120, vulpin: 1, glider: 1, trooper: 7, juggernaut: 30, sentinel: 0 };
 
 const STARTER_KIT: [string, number][] = [['stone_pick', 1], ['planks', 32], ['glass', 16], ['lamp', 8], ['bread', 4]];
 const MAX_EDITS_PER_SEC = 12;
@@ -345,6 +345,7 @@ export class Room {
     this.world.ensureChunk(worldToChunk(m.x), worldToChunk(m.z));
     const r = tryBreak(this.world, this.actor(p), m.x, m.y, m.z);
     if (!r.ok) return this.reject(p, m.seq, r.reason, m.x, m.y, m.z);
+    this.creatures.noise(m.x, m.y, m.z, 6); // digging is heard nearby
     this.afterEdit(p, m.x, m.y, m.z);
   }
 
@@ -536,6 +537,8 @@ export class Room {
     p.lastAttackAt = t;
     const eye = { x: p.pos.x, y: p.pos.y + PLAYER.eyeHeight, z: p.pos.z };
     const range = def.range ?? 24;
+    // Gunfire is loud (bows and kunai are quiet).
+    this.creatures.noise(eye.x, eye.y, eye.z, def.style === 'bow' || def.style === 'kunai' ? 8 : 22);
     for (const nd of pelletDirs(dir, def.pellets ?? 1)) {
       const wall = raycastVoxels(eye.x, eye.y, eye.z, nd.x, nd.y, nd.z, range, (x, y, z) => this.world.getBlock(x, y, z), (id) => id !== 5);
       const maxD = wall ? wall.distance : range;
@@ -625,6 +628,7 @@ export class Room {
       if (p.vitals.health <= 0) { p.dead = true; this.broadcast({ t: 'chat', from: 'server', text: `${p.name} was knocked out` }); }
       this.sendVitals(p);
     }
+    const fx: CreatureFx[] = [];
     for (const e of this.creatures.events) {
       if (e.type === 'zap') this.broadcast({ t: 'zap', from: { x: e.x, y: e.y, z: e.z }, to: { x: e.tx, y: e.ty, z: e.tz }, color: e.color });
       else if (e.type === 'heal') {
@@ -633,14 +637,29 @@ export class Room {
       } else if (e.type === 'companion_kill') {
         const p = this.players.get(e.owner);
         if (p) { this.reward(p, e.kind); p.inventory.add(e.drop.item, e.drop.count); p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() }); }
-      }
+      } else if (e.type === 'harvest') {
+        // Worker droid: harvest and replant for its owner.
+        const p = this.players.get(e.owner);
+        if (p && droidHarvest(this.world, e.x, e.y, e.z, p.inventory)) {
+          if (this.world.getBlock(e.x, e.y, e.z) === Block.WheatSprout) this.crops[`${e.x},${e.y},${e.z}`] = this.playTime;
+          this.broadcast({ t: 'block', x: e.x, y: e.y, z: e.z, block: Math.max(0, this.world.getBlock(e.x, e.y, e.z)) });
+          p.conn.send({ t: 'inventory', inventory: p.inventory.snapshot() });
+          this.dirty = true;
+        }
+      } else if (e.type === 'scout') {
+        this.players.get(e.owner)?.conn.send({ t: 'chat', from: 'Rollo', text: `Beep! A ${e.kind} spotted ${Math.round(Math.hypot(e.x - (this.players.get(e.owner)?.pos.x ?? 0), e.z - (this.players.get(e.owner)?.pos.z ?? 0)))} blocks away` });
+      } else if (e.type === 'death') fx.push({ k: 'death', id: e.id, kind: CREATURE_KINDS.indexOf(e.kind), x: e.x, y: e.y, z: e.z, yaw: e.yaw, variant: e.variant });
+      else if (e.type === 'block') fx.push({ k: 'block', x: e.x, y: e.y, z: e.z });
+      else if (e.type === 'repair') fx.push({ k: 'repair', x: e.x, y: e.y, z: e.z });
     }
+    if (fx.length) this.broadcast({ t: 'cfx', fx });
     this.ops.tick(dt);
+    this.creatures.clearEvents();
     this.creatureT += dt;
     if (this.creatureT >= 0.1) {
       this.creatureT = 0;
       const r2 = (n: number) => Math.round(n * 100) / 100;
-      this.broadcast({ t: 'creatures', list: this.creatures.list.map(creatureToNet), proj: this.creatures.projectiles.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z)]) });
+      this.broadcast({ t: 'creatures', list: this.creatures.list.map(creatureToNet), proj: this.creatures.projectiles.map((q) => [q.id, r2(q.x), r2(q.y), r2(q.z), q.color ?? 0xff4a3a]) });
     }
     this.envT += dt;
     if (this.envT >= 5) {

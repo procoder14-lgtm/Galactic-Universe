@@ -10,6 +10,11 @@ export class Avatar {
   private legL: THREE.Mesh;
   private legR: THREE.Mesh;
   private phase = 0;
+  private t = Math.random() * 10;
+  /** Head turn relative to the body (NPCs look at you). */
+  headYaw = 0;
+  /** Seconds left in a wave/gesture (NPC greeting). */
+  wave = 0;
 
   private ghost = false;
 
@@ -56,8 +61,20 @@ export class Avatar {
     this.legR.position.set(0.13 * bulk, 0.76, 0);
     const belt = box(0.52 * bulk, 0.06, 0.32 * bulk, glow);
     belt.position.y = 0.92;
-    for (const leg of [this.legL, this.legR]) { const s = box(0.04, 0.4, 0.02, glow); s.position.set(0, -0.35, -0.12); leg.add(s); }
-    this.body.add(torso, chest, pack, this.head, this.armL, this.armR, this.legL, this.legR, belt);
+    for (const leg of [this.legL, this.legR]) {
+      const s = box(0.04, 0.4, 0.02, glow); s.position.set(0, -0.35, -0.12); leg.add(s);
+      const boot = box(0.23 * bulk, 0.16, 0.3, dark); boot.position.set(0, -0.68, -0.03); leg.add(boot);   // boots
+      const knee = box(0.21 * bulk, 0.12, 0.06, suit); knee.position.set(0, -0.36, -0.12); leg.add(knee);  // knee pads
+    }
+    for (const arm of [this.armL, this.armR]) {
+      const glove = box(0.17 * bulk, 0.14, 0.19 * bulk, dark); glove.position.y = -0.56; arm.add(glove);  // gloves
+      const pad = box(0.19 * bulk, 0.14, 0.21 * bulk, suit); pad.position.y = -0.04; arm.add(pad);         // shoulder joints
+    }
+    // Visor frame, chest panel lines, backpack vents.
+    const frame = box(0.46, 0.04, 0.46, dark); frame.position.y = -0.2; this.head.add(frame);
+    const panel = box(0.36 * bulk, 0.02, 0.02, dark); panel.position.set(0, 1.0, -0.16 * bulk);
+    const vents = box(0.28 * bulk, 0.04, 0.02, glow); vents.position.set(0, 1.25, 0.34 * bulk);
+    this.body.add(torso, chest, pack, this.head, this.armL, this.armR, this.legL, this.legR, belt, panel, vents);
     // Class silhouettes
     if (kind === 'bulwark') for (const x of [-0.42, 0.42]) { const p = box(0.28, 0.16, 0.36, suit); p.position.set(x, 1.42, 0); this.body.add(p); const e = box(0.29, 0.03, 0.37, glow); e.position.set(x, 1.5, 0); this.body.add(e); }
     if (kind === 'striker') for (const x of [-0.36, 0.36]) { const f = box(0.06, 0.24, 0.24, glow); f.position.set(x, 1.48, 0.04); f.rotation.z = x > 0 ? -0.5 : 0.5; this.body.add(f); }
@@ -82,13 +99,23 @@ export class Avatar {
 
   /** speed in blocks/s, swinging = mining/attacking animation. */
   animate(dt: number, speed: number, pitch: number, swinging: boolean) {
+    this.t += dt;
     this.phase += dt * Math.min(speed, 7) * 2.2;
-    const a = Math.sin(this.phase) * Math.min(1, speed / 4) * 0.8;
+    const walk = Math.min(1, speed / 4);
+    const a = Math.sin(this.phase) * walk * 0.8;
+    const idle = 1 - walk;
+    // Idle: gentle breathing and a slight arm sway so standing characters don't look frozen.
+    this.body.position.y = Math.abs(Math.sin(this.phase)) * 0.04 * walk + Math.sin(this.t * 1.6) * 0.008 * idle;
     this.legL.rotation.x = a;
     this.legR.rotation.x = -a;
-    this.armL.rotation.x = -a * 0.8;
-    this.armR.rotation.x = swinging ? -1.2 + Math.sin(performance.now() / 60) * 0.6 : a * 0.8;
+    this.armL.rotation.x = -a * 0.8 + Math.sin(this.t * 1.1) * 0.04 * idle;
+    this.armL.rotation.z = 0.04 * idle;
+    this.armR.rotation.z = -0.04 * idle;
+    this.wave = Math.max(0, this.wave - dt);
+    if (this.wave > 0) { this.armR.rotation.x = -2.6; this.armR.rotation.z = -0.3 + Math.sin(this.t * 10) * 0.35; }
+    else this.armR.rotation.x = swinging ? -1.2 + Math.sin(performance.now() / 60) * 0.6 : a * 0.8 + Math.sin(this.t * 1.3 + 1) * 0.04 * idle;
     this.head.rotation.x = -pitch * 0.6;
+    this.head.rotation.y += (this.headYaw + Math.sin(this.t * 0.35) * 0.15 * idle - this.head.rotation.y) * Math.min(1, dt * 4);
   }
 
   dispose() {

@@ -4,7 +4,7 @@ import {
   type InventorySnapshot, type PlayerState, type ServerMessage, type TradeItem, type SquadOpView,
 } from '@galactic/shared';
 import {
-  OFFHAND_SLOT, CREATURE_KINDS, CREATURE_SPEC, TAME_FOOD, pelletDirs, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
+  OFFHAND_SLOT, CREATURE_KINDS, CREATURE_SPEC, MACHINE_KINDS, creatureFlags, droidHarvest, TAME_FOOD, pelletDirs, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
   tickVitals, tryBreak, tryPlace, buildOutpost, missionEvent, newMissionState, acceptMission, completeMission, buyItem, sellItem,
   missionDef, type MissionState, type ObjectiveType, planetSeed, travelSave, JUMP_FUEL, STATION_DECK,
   ABILITIES, SUITS, XP_REWARDS, absorbDamage, addXp, blinkTarget, castAbility, damageMultiplier, mantleTarget, newCombatState,
@@ -118,8 +118,11 @@ export interface GameOptions {
 
 const tmpV = new THREE.Vector3();
 /** Friendly names for creatures and companions. */
-const CREATURE_LABEL: Partial<Record<CreatureKind, string>> = { grazer: 'Grazer', vulpin: 'Vulpin', rollo: 'Rollo droid', tinker: 'Tinker droid', sentry: 'Sentry droid', scuttler: 'Scuttler' };
-const DROIDS = new Set<CreatureKind>(['rollo', 'tinker', 'sentry']);
+const CREATURE_LABEL: Partial<Record<CreatureKind, string>> = {
+  grazer: 'Grazer', vulpin: 'Vulpin', rollo: 'Rollo scout droid', tinker: 'Tinker repair droid', sentry: 'Sentry security droid', scuttler: 'Scuttler',
+  medic: 'Mender medical droid', porter: 'Porter worker droid', sentinel: 'Village sentinel', glider: 'Glider', trooper: 'Combat droid', juggernaut: 'Juggernaut',
+};
+const DROIDS = new Set<CreatureKind>(['rollo', 'tinker', 'sentry', 'medic', 'porter']);
 const tmpV2 = new THREE.Vector3();
 
 export class Game {
@@ -146,10 +149,19 @@ export class Game {
   /** Local simulation (single-player only); the server simulates in multiplayer. */
   private creatureSim: CreatureSim | null = null;
   private creatures = new CreatureView();
+
+  /** Death: the view plays the fall/power-down animation; add dust puffs or sparks. */
+  private creatureDeathFx(id: number, kind: CreatureKind, x: number, y: number, z: number) {
+    const h = CREATURE_SPEC[kind].h;
+    this.creatures.kill(id);
+    if (MACHINE_KINDS.has(kind)) { this.vfx.burst(x, y + h * 0.6, z, 1, 0xffc060, 0.3); this.particles.burst(Math.floor(x), Math.floor(y + h * 0.5), Math.floor(z), 0x8a93a8, 10); }
+    else this.particles.burst(Math.floor(x), Math.floor(y + h * 0.5), Math.floor(z), 0xd8d0c0, 8);
+  }
   private tracers: { line: THREE.Line; life: number }[] = [];
   /** Missions, credits (single-player). */
   missions: MissionState;
   private npc: { avatar: Avatar; pos: THREE.Vector3 } | null = null;
+  private npcGreeted = false;
   static readonly NPC_NAME = 'Quartermaster Vex';
   private isStation = false;
   /** Starship state (single-player). */
@@ -340,6 +352,7 @@ export class Game {
       }
     }
     this.scene.add(this.creatures.group);
+    this.creatures.onSound = (kind, ev, dist) => this.audio.creature(kind, ev, dist);
 
     const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004));
     this.highlight = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6 }));
@@ -951,8 +964,15 @@ export class Game {
           this.combat.energy = m.energy; this.combat.shield = m.shield; this.combat.overshield = m.overshield; this.combat.veilT = m.veil;
           break;
         case 'creatures':
-          this.creatures.set(m.list.map(([id, k, x, y, z, yaw, flags]) => ({ id, kind: CREATURE_KINDS[k] ?? 'grazer', x, y, z, yaw, hurt: (flags & 1) === 1, flags })));
-          this.vfx.syncBolts((m.proj ?? []).map(([id, x, y, z]) => ({ id, x, y, z })));
+          this.creatures.set(m.list.map(([id, k, x, y, z, yaw, flags, hp, variant]) => ({ id, kind: CREATURE_KINDS[k] ?? 'grazer', x, y, z, yaw, hurt: (flags & 1) === 1, flags, hp, variant })));
+          this.vfx.syncBolts((m.proj ?? []).map(([id, x, y, z, color]) => ({ id, x, y, z, color })));
+          break;
+        case 'cfx':
+          for (const f of m.fx) {
+            if (f.k === 'death' && f.id !== undefined) this.creatureDeathFx(f.id, CREATURE_KINDS[f.kind ?? 0] ?? 'grazer', f.x, f.y, f.z);
+            else if (f.k === 'block') this.vfx.burst(f.x, f.y, f.z, 0.5, 0xffd080, 0.15);
+            else if (f.k === 'repair') this.vfx.burst(f.x, f.y, f.z, 0.6, 0x9aff6a, 0.25);
+          }
           break;
         case 'vitals': {
           const prev = this.vitals.health;
@@ -1132,12 +1152,17 @@ export class Game {
     if (!this.npc) return;
     const { avatar, pos } = this.npc;
     const dx = this.body.x - pos.x, dz = this.body.z - pos.z;
-    const near = Math.hypot(dx, dz) < 10;
+    const dist = Math.hypot(dx, dz);
+    const near = dist < 10;
     const want = near ? Math.atan2(-dx, -dz) : avatar.root.rotation.y;
     let d = want - avatar.root.rotation.y;
     d = Math.atan2(Math.sin(d), Math.cos(d));
-    avatar.root.rotation.y += d * Math.min(1, dt * 4);
-    avatar.animate(dt, 0, 0, false);
+    // Vex turns slowly toward you with his body and quickly with his head, and waves when you arrive.
+    avatar.root.rotation.y += d * Math.min(1, dt * 2);
+    avatar.headYaw = near ? Math.max(-0.9, Math.min(0.9, d)) : 0;
+    if (dist < 6 && !this.npcGreeted) { this.npcGreeted = true; avatar.wave = 1.6; }
+    if (dist > 14) this.npcGreeted = false;
+    avatar.animate(dt, 0, near ? Math.atan2(this.body.y - pos.y, Math.max(1, dist)) * -0.5 : 0, false);
   }
 
   private npcRay(origin: THREE.Vector3, dir: THREE.Vector3, max: number): number | null {
@@ -1810,7 +1835,7 @@ export class Game {
   }
 
   private updateCreatures(dt: number) {
-    if (this.cinematic && this.creatureSim) { this.creatures.update(dt, true); return; } // the world holds its breath
+    if (this.cinematic && this.creatureSim) { this.creatures.update(dt, true, this.camera.position); return; } // the world holds its breath
     if (this.creatureSim) {
       const attacks = this.creatureSim.update(dt, [{ id: 'me', x: this.body.x, y: this.body.y, z: this.body.z, alive: !this.hud.dead && !this.paused, hidden: this.combat.veilT > 0 }], this.sky.isNight, this.mode === 'creative');
       for (const a of attacks) {
@@ -1831,11 +1856,28 @@ export class Game {
           this.vfx.burst(e.x, e.y, e.z, 0.7, 0x7cf0a0, 0.3);
         }
         if (e.type === 'companion_kill') this.onKill(e.kind, e.drop);
+        if (e.type === 'death') this.creatureDeathFx(e.id, e.kind, e.x, e.y, e.z);
+        if (e.type === 'block') { this.vfx.burst(e.x, e.y, e.z, 0.5, 0xffd080, 0.15); this.audio.play('hit'); }
+        if (e.type === 'repair') this.vfx.burst(e.x, e.y, e.z, 0.6, 0x9aff6a, 0.25);
+        if (e.type === 'scout' && e.owner === 'me') {
+          const d = Math.round(Math.hypot(e.x - this.body.x, e.z - this.body.z));
+          this.toast(`Rollo: beep! ${CREATURE_LABEL[e.kind] ?? e.kind} spotted ${d} blocks away`, 'warn');
+          this.audio.creature('rollo', 'alert', 4);
+        }
+        if (e.type === 'harvest' && e.owner === 'me' && droidHarvest(this.world, e.x, e.y, e.z, this.inventory)) {
+          if (this.world.getBlock(e.x, e.y, e.z) === Block.WheatSprout) this.crops[`${e.x},${e.y},${e.z}`] = this.playTime;
+          this.particles.burst(e.x, e.y, e.z, 0xd8c050, 6);
+          this.syncInventory();
+        }
       }
+      this.creatureSim.clearEvents();
       this.vfx.syncBolts(this.creatureSim.projectiles);
-      this.creatures.set(this.creatureSim.list.map((c) => ({ id: c.id, kind: c.kind, x: c.body.x, y: c.body.y, z: c.body.z, yaw: c.yaw, hurt: c.hurtT > 0, flags: (c.ai === 'windup' ? 2 : 0) | (c.ai === 'charge' ? 4 : 0) | (c.ai === 'stunned' ? 8 : 0) | (c.owner ? 16 : 0) | (c.sit ? 32 : 0) })));
-      this.creatures.update(dt, true);
-    } else this.creatures.update(dt, false);
+      this.creatures.set(this.creatureSim.list.map((c) => ({
+        id: c.id, kind: c.kind, x: c.body.x, y: c.body.y, z: c.body.z, yaw: c.yaw, hurt: c.hurtT > 0,
+        flags: creatureFlags(c), hp: Math.max(0, (c.health / CREATURE_SPEC[c.kind].health) * 100), variant: c.variant,
+      })));
+      this.creatures.update(dt, true, this.camera.position);
+    } else this.creatures.update(dt, false, this.camera.position);
   }
 
   private addTracer(origin: THREE.Vector3, dir: THREE.Vector3, dist: number, color = 0xff9a5a) {
@@ -2195,6 +2237,8 @@ export class Game {
       return;
     }
     this.audio.play(this.shotSound(item));
+    // Gunfire carries: hostiles come to investigate, animals bolt (bows and kunai are quiet).
+    this.creatureSim?.noise(this.body.x, this.body.y, this.body.z, def.style === 'bow' || def.style === 'kunai' ? 8 : 22);
     if (def.style === 'sniper') this.shake = Math.max(this.shake, 0.12);
     if (this.opts.net) {
       this.opts.net.client.send({ t: 'shoot', dir: { x: dir.x, y: dir.y, z: dir.z }, item, seq: this.opts.net.client.seq++ });
@@ -2302,6 +2346,7 @@ export class Game {
     if (!r.ok) { if (r.reason !== 'nothing to break') this.toast(capitalize(r.reason), 'warn'); return; }
     this.audio.play('break');
     this.particles.burst(t.x, t.y, t.z, blockDef(before).side, 14);
+    this.creatureSim?.noise(t.x, t.y, t.z, 6);
     if (before === Block.Wheat) this.event('harvest', 'wheat');
     else { const it = itemForBlock(before); if (it) this.event('mine', it); }
     if (this.mode === 'survival') this.vitals.hunger = Math.max(0, this.vitals.hunger - 0.02);

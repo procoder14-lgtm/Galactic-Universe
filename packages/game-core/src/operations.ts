@@ -91,7 +91,7 @@ export function waveComposition(wave: number, difficulty: number, rng: () => num
 /** Initial garrison when the site is reached. */
 export function garrison(state: OpState, rng: () => number): CreatureKind[] {
   switch (state.type) {
-    case 'assault': return Array.from({ length: state.target }, (_, i) => (i === 0 && state.difficulty >= 2 ? 'brute' : rng() < 0.3 ? 'drone' : rng() < 0.5 ? 'stalker' : 'scuttler'));
+    case 'assault': return Array.from({ length: state.target }, (_, i) => (i === 0 && state.difficulty >= 3 ? 'juggernaut' : i === 0 && state.difficulty >= 2 ? 'brute' : rng() < 0.25 ? 'drone' : rng() < 0.35 ? 'trooper' : rng() < 0.5 ? 'stalker' : 'scuttler'));
     case 'rescue': return waveComposition(1, state.difficulty, rng);
     case 'boss': return ['warden'];
     default: return [];

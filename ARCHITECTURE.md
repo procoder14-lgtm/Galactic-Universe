@@ -153,3 +153,16 @@ pinch/double-tap zoom blocked in game, menus still scroll.
 - `governor.ts` — switches off the heaviest effect after sustained low FPS at minimum resolution.
 - `lighting.ts` (voxel material patch) compiles one program per used feature set via `#define FX_*` and
   `customProgramCacheKey`; with shaders Off it produces the original shader.
+
+
+## Creatures (v0.10)
+- `packages/game-core/src/creature-specs.ts`: kinds, stats, roles (which brain), tempers, activity, spawn tables, variants.
+  `CREATURE_KINDS` order is the wire format (append only).
+- `packages/game-core/src/creatures.ts`: `CreatureSim`, shared by the client and the server. Brains by role (herd, critter, flyer,
+  melee/charger/boss, gunship, gunner, heavy, guard, companion), throttled perception, AI LOD, `steerTo` (direct or A*), noise,
+  spawn director with structure guards, damage with frontal armour, dodges and revenge. Events accumulate until the owner calls
+  `clearEvents()`.
+- `packages/game-core/src/pathfinding.ts`: budgeted A* on walkable voxel columns.
+- `apps/web/src/game/creatures/`: `rig.ts` (box parts merged per part; cached geometry; per-instance materials), `models.ts`
+  (16 designs), `animate.ts` (per-archetype procedural animation). `creatures.ts` is the view: interpolation, look-at,
+  animation LOD, health bars, damage numbers, death animations and sound hooks.

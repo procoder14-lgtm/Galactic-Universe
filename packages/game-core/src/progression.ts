@@ -26,6 +26,7 @@ export const xpForRank = (rank: number) => Math.round(100 * Math.pow(rank, 1.5))
 
 export const XP_REWARDS: Record<string, number> = {
   grazer: 2, scuttler: 10, stalker: 20, drone: 15, brute: 30, warden: 250,
+  vulpin: 4, glider: 3, trooper: 18, juggernaut: 60, sentinel: 10,
 };
 
 /** Adds XP, returns the number of ranks gained (each grants one ability point). */

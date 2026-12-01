@@ -34,7 +34,7 @@ export interface ItemDef {
   /** Ranged: visible projectile (arrow / kunai) rather than an instant bolt. */
   projectile?: boolean;
   /** Companion items: the droid deployed. */
-  droid?: 'rollo' | 'tinker' | 'sentry';
+  droid?: 'rollo' | 'tinker' | 'sentry' | 'medic' | 'porter';
   /** Held light: radius in blocks (torches, sabers, glowing crystals light up the area around you). */
   light?: number;
   /** Held light colour (defaults to `glow`, then the item colour). */
@@ -115,9 +115,11 @@ export const ITEMS: Record<string, ItemDef> = {
   starship: { id: 'starship', name: 'Starship', kind: 'vehicle', stack: 1, color: 0xdfe6f0 },
   hoe: { id: 'hoe', name: 'Hoe', kind: 'tool', stack: 1, color: 0xb88e52, mineSpeed: 1 },
   // ── Companions ──
-  droid_rollo: { id: 'droid_rollo', name: 'Rollo Droid', kind: 'companion', stack: 1, color: 0x3ab0a0, droid: 'rollo', info: 'A zippy rolling scout that rams your enemies.' },
-  droid_tinker: { id: 'droid_tinker', name: 'Tinker Droid', kind: 'companion', stack: 1, color: 0xe8b040, droid: 'tinker', info: 'A chunky repair droid on treads. Slowly mends your health.' },
-  droid_sentry: { id: 'droid_sentry', name: 'Sentry Droid', kind: 'companion', stack: 1, color: 0x7a8aff, droid: 'sentry', info: 'A hovering guard that zaps enemies from range.' },
+  droid_rollo: { id: 'droid_rollo', name: 'Rollo Scout Droid', kind: 'companion', stack: 1, color: 0x3ab0a0, droid: 'rollo', info: 'A zippy rolling scout: ranges ahead, warns you about hostiles, rams enemies.' },
+  droid_tinker: { id: 'droid_tinker', name: 'Tinker Repair Droid', kind: 'companion', stack: 1, color: 0xe8b040, droid: 'tinker', info: 'A chunky repair droid on treads. Mends your health and repairs your other droids.' },
+  droid_sentry: { id: 'droid_sentry', name: 'Sentry Security Droid', kind: 'companion', stack: 1, color: 0x7a8aff, droid: 'sentry', info: 'A hovering guard that zaps enemies from range.' },
+  droid_medic: { id: 'droid_medic', name: 'Mender Medical Droid', kind: 'companion', stack: 1, color: 0xf0f4f8, droid: 'medic', info: 'Hovers at your shoulder and heals you and your pets.' },
+  droid_porter: { id: 'droid_porter', name: 'Porter Worker Droid', kind: 'companion', stack: 1, color: 0xd88a3a, droid: 'porter', info: 'A sturdy farmhand: harvests ripe wheat near you and replants it.' },
 };
 
 export function itemDef(id: string): ItemDef | undefined {
@@ -199,6 +201,8 @@ export const RECIPES: Recipe[] = ([
   { id: 'droid_rollo', output: { item: 'droid_rollo', count: 1 }, pattern: [' G ', 'MNM', ' M '], key: K, station: true },
   { id: 'droid_tinker', output: { item: 'droid_tinker', count: 1 }, pattern: ['MGM', 'MNM', 'I I'], key: K, station: true },
   { id: 'droid_sentry', output: { item: 'droid_sentry', count: 1 }, pattern: ['LNL', 'MEM', ' M '], key: K, station: true },
+  { id: 'droid_medic', output: { item: 'droid_medic', count: 1 }, pattern: [' N ', 'GXG', ' M '], key: K, station: true },
+  { id: 'droid_porter', output: { item: 'droid_porter', count: 1 }, pattern: ['M M', 'INI', 'M M'], key: K, station: true },
   { id: 'starship', output: { item: 'starship', count: 1 }, inputs: { metal_plate: 16, energy_cell: 8, glass: 4, star_crystal: 4 }, station: true },
 ] as RecipeSpec[]).map(shaped);
 

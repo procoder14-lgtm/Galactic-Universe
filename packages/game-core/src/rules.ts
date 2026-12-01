@@ -129,6 +129,18 @@ export function tryPlace(
   return { ok: true, block: placed, drops: [] };
 }
 
+/**
+ * A worker droid harvests ripe wheat for its owner and replants it (using one of the seeds it just
+ * collected). Returns true if anything was harvested. Shared by single-player and the server.
+ */
+export function droidHarvest(world: World, x: number, y: number, z: number, inv: Inventory): boolean {
+  if (world.getBlock(x, y, z) !== Block.Wheat) return false;
+  for (const d of dropsFor(Block.Wheat, x, y, z)) inv.add(d.item, d.count);
+  if (inv.remove('seeds', 1)) world.setBlock(x, y, z, Block.WheatSprout);
+  else world.setBlock(x, y, z, Block.Air);
+  return true;
+}
+
 /** Crop growth: sprouts mature after `growMs` of play time. Returns positions that grew. */
 export const CROP_GROW_MS = 90_000;
 export function growCrops(world: World, crops: Record<string, number>, now: number): string[] {

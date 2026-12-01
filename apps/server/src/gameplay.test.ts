@@ -299,3 +299,26 @@ describe('v0.6 multiplayer: new weapons, taming, droids, crafting table', () => 
     expect(p.inventory.count('stone_pick')).toBe(start + 1);
   });
 });
+
+describe('v0.10 multiplayer creatures', () => {
+  it('broadcasts creatures with health and variant, death effects, and worker-droid harvests', () => {
+    const { room, c, p } = setup();
+    const g = room.creatures.spawnAt('grazer', p.pos.x + 30, p.pos.y, p.pos.z);
+    room.tick(0.12);
+    const msg = [...c.sent].reverse().find((m) => m.t === 'creatures');
+    expect(msg && msg.t === 'creatures' && msg.list.find((e) => e[0] === g.id)?.length).toBe(9);
+    room.creatures.damage(g, 99, p.pos.x, p.pos.z);
+    room.tick(0.05);
+    expect(c.sent.some((m) => m.t === 'cfx' && m.fx.some((f) => f.k === 'death' && f.id === g.id))).toBe(true);
+    // Porter droid harvests ripe wheat beside its owner and replants it.
+    const x = Math.floor(p.pos.x) + 2, z = Math.floor(p.pos.z), y = Math.floor(p.pos.y);
+    room.world.setBlock(x, y - 1, z, Block.Farmland);
+    room.world.setBlock(x, y, z, Block.Wheat);
+    p.inventory.add('droid_porter', 1);
+    room.handle(p.id, { t: 'droid', slot: p.inventory.slots.findIndex((s) => s?.item === 'droid_porter') });
+    const wheat0 = p.inventory.count('wheat');
+    for (let i = 0; i < 100 && p.inventory.count('wheat') === wheat0; i++) room.tick(0.05);
+    expect(p.inventory.count('wheat')).toBeGreaterThan(wheat0);
+    expect(room.world.getBlock(x, y, z)).toBe(Block.WheatSprout);
+  });
+});

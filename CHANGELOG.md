@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.10.0 — 2026-12-01 — Living creatures and droids
+- **16 creature kinds, every one with its own voxel model** (faces, glowing eyes/cores, plating, fur layers, joints, colour
+  variants, rare variants), built as merged per-part meshes with shared cached geometry:
+  - Upgraded: grazer, vulpin, scuttler, stalker, brute, warden, gun drone, and the Rollo, Tinker and Sentry droids.
+  - New: **combat droid (trooper)**, **juggernaut** heavy battle droid, **village sentinel** security droid, **glider**
+    (flying manta), **Mender** medical droid and **Porter** worker droid (the last two are craftable).
+- **Procedural animation:** gaits per body type (quadruped, hexapod, biped, heavy, hover, roller, treads, manta), idle
+  breathing, grazing, sleeping, looking at you and at nearby creatures, per-kind attacks (claw swipe, fist slam, rifle aim +
+  recoil, shield + cannon, stun baton, claw snap), hit flinch + red flash, death animations (tip over / spark and power down).
+  Distant creatures animate at reduced rates.
+- **AI:** budgeted A* pathfinding around walls, wall avoidance, throttled line-of-sight perception, AI level of detail far
+  from players, personalities (curious, shy, friendly, aggressive, territorial, cautious), herds that graze, sleep at night
+  and stampede together, flocking gliders, territorial scuttlers, investigation of noises (gunfire, digging), pack alerts,
+  patrols, revenge against creatures that attack them.
+- **Combat:** troopers keep range, telegraph shots and roll aside when hit. Juggernauts block frontal hits, fire 3-shot bursts
+  and stomp. Stalkers sidestep. Village sentinels defend villages and only turn on players who attack them. Coloured enemy bolts,
+  health bars and floating damage numbers.
+- **Droid jobs:** Rollo scouts ahead and reports hostiles, Tinker repairs droids, Mender heals you and your pets, Porter
+  harvests ripe wheat and replants it. Sentry guards. Companions are knocked down to 1 health but never destroyed.
+- **Spawning:** per-planet day/night tables, herds and squads, guards at structures (sentinels in villages, combat droids at
+  crash sites, a juggernaut in pyramids, scuttlers in dungeons), rare variants (3%).
+- **Audio:** original synthesised voices for every species and droid type (idle, alert, attack, hurt, death, footsteps),
+  quieter with distance.
+- **NPCs:** Vex and the captive get boots, gloves, knee pads and visor detail, idle breathing, head tracking, and a wave when
+  you arrive.
+- **Multiplayer:** server-authoritative as before. Protocol v5 adds creature health/variant, death/shield/repair effects,
+  coloured bolts, noise reactions and droid harvesting. Fixed: death events from player hits were dropped between ticks.
+
 ## 0.9.0 — 2026-12-01 — Shader pack (Off / Lite / Fancy / Ultra)
 Built on the existing Three.js r187 + WebGL 2 renderer (no engine change). Original shader code, with only the
 free MIT-licensed Three.js add-ons. A separate **Shaders** menu in Settings has a level and a switch for each effect.

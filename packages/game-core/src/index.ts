@@ -13,6 +13,7 @@ export * from './rules.js';
 export * from './light.js';
 export * from './lod.js';
 export * from './creatures.js';
+export * from './pathfinding.js';
 export * from './combat.js';
 export * from './worldgen-structures.js';
 export * from './missions.js';

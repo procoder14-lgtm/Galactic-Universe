@@ -314,6 +314,14 @@ function droid(c: Canvas16, kind: string) {
     c.rect(4, 4, 11, 10, 0xe8b040); c.rect(4, 4, 11, 4, 0xffd070); c.rect(5, 6, 10, 7, 0x2a2a3a); c.set(6, 6, 0x58e0ff, true); c.set(9, 6, 0x58e0ff, true);
     c.rect(3, 11, 12, 13, 0x3a3a44); for (let x = 3; x <= 12; x += 2) c.set(x, 12, 0x6a6a74);
     c.line(12, 5, 14, 3, 0x8a93a8);
+  } else if (kind === 'medic') {
+    c.disc(8, 7, 4.5, 4.5, (_x, _y, u, v) => (u + v < -0.5 ? 0xffffff : 0xe0e6ee));
+    c.rect(7, 4, 8, 9, 0xe84a5a); c.rect(5, 6, 10, 7, 0xe84a5a);
+    c.rect(6, 12, 9, 13, 0x7cf0ff, true);
+  } else if (kind === 'porter') {
+    c.rect(4, 5, 11, 11, 0xd88a3a); c.rect(4, 5, 11, 5, 0xffb060); c.rect(6, 3, 9, 5, 0x3a3a44); c.set(7, 4, 0x9aff6a, true);
+    c.rect(2, 7, 3, 10, 0x8a93a8); c.rect(12, 7, 13, 10, 0x8a93a8);
+    c.rect(5, 12, 6, 14, 0x3a3a44); c.rect(9, 12, 10, 14, 0x3a3a44);
   } else {
     c.poly([[3, 6], [13, 6], [8, 13]], (x, _y) => (x < 8 ? 0x9aa8ff : 0x6a7ae0));
     c.rect(4, 3, 12, 6, 0x4a5ac0); c.disc(8, 5, 1.6, 1.2, 0xff4a4a, true);
@@ -364,6 +372,8 @@ function draw(item: string): Canvas16 {
     case 'droid_rollo': droid(c, 'rollo'); break;
     case 'droid_tinker': droid(c, 'tinker'); break;
     case 'droid_sentry': droid(c, 'sentry'); break;
+    case 'droid_medic': droid(c, 'medic'); break;
+    case 'droid_porter': droid(c, 'porter'); break;
     default: c.disc(8, 8, 5, 5, d?.color ?? 0xff00ff); c.outline();
   }
   return c;

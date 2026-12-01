@@ -63,6 +63,107 @@ export class AudioFx {
     o.stop(t + dur);
   }
 
+  private stepBudget = 0;
+  private stepT = 0;
+
+  /**
+   * Creature and droid voices (original synthesis). Every species and droid type has its own idle call,
+   * alert, attack, hurt and death sound, plus footsteps; volume falls off with distance.
+   */
+  creature(kind: string, ev: 'step' | 'attack' | 'hurt' | 'death' | 'idle' | 'alert', dist: number) {
+    if (!this.ctx || this.volume <= 0) return;
+    const v = Math.max(0, 1 - dist / 30) ** 2;
+    if (v < 0.02) return;
+    if (ev === 'step') {
+      // Footsteps are capped so a herd doesn't become a drum roll.
+      const now = this.ctx.currentTime;
+      if (now - this.stepT > 1) { this.stepT = now; this.stepBudget = 8; }
+      if (this.stepBudget-- <= 0) return;
+    }
+    const T = (d: number, a: number, b: number, g: number, type: OscillatorType = 'sine', delay = 0) => (delay ? setTimeout(() => this.tone(d, a, b, g * v, type), delay) : this.tone(d, a, b, g * v, type));
+    const N = (d: number, f: number, q: number, g: number, type: BiquadFilterType = 'bandpass', delay = 0) => (delay ? setTimeout(() => this.noise(d, f, q, g * v, type), delay) : this.noise(d, f, q, g * v, type));
+    const machine = ['drone', 'rollo', 'tinker', 'sentry', 'trooper', 'juggernaut', 'sentinel', 'medic', 'porter'].includes(kind);
+    if (machine) {
+      switch (ev) {
+        case 'step':
+          if (kind === 'juggernaut') { N(0.18, 110, 1, 0.35, 'lowpass'); T(0.12, 70, 50, 0.15, 'square'); }
+          else if (kind === 'rollo' || kind === 'tinker') N(0.06, 900, 2, 0.05);
+          else if (kind !== 'drone' && kind !== 'sentry' && kind !== 'medic') { N(0.05, 1800, 3, 0.08); T(0.05, 320, 420, 0.04, 'square'); }
+          return;
+        case 'idle': {
+          const beeps: Record<string, number[]> = { rollo: [1400, 1900, 1600], tinker: [500, 380, 450], sentry: [900, 1200], medic: [1320, 1760], porter: [300, 340], trooper: [700, 650, 720, 600], juggernaut: [180, 140], sentinel: [880, 660], drone: [1100] };
+          (beeps[kind] ?? [1000]).forEach((f, i) => T(kind === 'medic' ? 0.25 : 0.07, f, f * (kind === 'rollo' ? 1.15 : 1), kind === 'juggernaut' ? 0.12 : 0.07, kind === 'medic' ? 'sine' : 'square', i * (kind === 'trooper' ? 55 : 90)));
+          if (kind === 'trooper') N(0.25, 1500, 3, 0.05);             // radio chatter
+          if (kind === 'drone') N(0.4, 300, 1, 0.06, 'lowpass');       // rotor buzz
+          if (kind === 'juggernaut') N(0.35, 600, 0.7, 0.08, 'highpass'); // hydraulic hiss
+          return;
+        }
+        case 'alert':
+          if (kind === 'sentinel') { T(0.2, 880, 880, 0.12, 'square'); T(0.2, 660, 660, 0.12, 'square', 220); }
+          else if (kind === 'trooper' || kind === 'juggernaut') { N(0.15, 1500, 4, 0.1); T(0.1, 600, 900, 0.08, 'square', 80); }
+          else T(0.08, 1200, 1800, 0.08, 'square');
+          return;
+        case 'attack':
+          if (kind === 'trooper' || kind === 'drone') { T(0.16, 1800, 280, 0.16, 'sawtooth'); N(0.05, 2600, 1, 0.08); }
+          else if (kind === 'juggernaut') { T(0.2, 900, 120, 0.2, 'sawtooth'); N(0.25, 180, 1, 0.25, 'lowpass'); }
+          else if (kind === 'sentinel' || kind === 'sentry') { T(0.12, 1200, 1500, 0.12, 'square'); N(0.1, 4000, 2, 0.06); }
+          else if (kind === 'medic' || kind === 'tinker') { T(0.3, 900, 1300, 0.06, 'sine'); N(0.2, 5000, 4, 0.03); }
+          else { N(0.08, 800, 1, 0.15); T(0.06, 300, 200, 0.08, 'square'); }
+          return;
+        case 'hurt': N(0.12, 3000, 2, 0.14, 'highpass'); T(0.1, 620, 540, 0.08, 'square'); return;
+        case 'death': T(0.8, 600, 50, 0.18, 'sawtooth'); N(0.5, 2500, 1, 0.12, 'highpass'); N(0.3, 200, 1, 0.15, 'lowpass', 300); return;
+      }
+      return;
+    }
+    switch (kind) {
+      case 'grazer':
+        if (ev === 'idle') { T(0.7, 150, 115, 0.12, 'sawtooth'); N(0.5, 400, 1, 0.04, 'lowpass'); }
+        else if (ev === 'hurt') T(0.3, 240, 150, 0.14, 'sawtooth');
+        else if (ev === 'death') T(1.0, 190, 60, 0.14, 'sawtooth');
+        else if (ev === 'step') N(0.06, 300, 1, 0.06, 'lowpass');
+        else if (ev === 'alert') N(0.2, 700, 2, 0.08);
+        return;
+      case 'vulpin':
+        if (ev === 'idle' || ev === 'alert') { T(0.09, 900, 1300, 0.08, 'triangle'); T(0.09, 950, 1400, 0.07, 'triangle', 140); }
+        else if (ev === 'attack') { N(0.12, 700, 2, 0.12); T(0.1, 400, 300, 0.08, 'sawtooth'); }
+        else if (ev === 'hurt') T(0.18, 1300, 700, 0.1, 'triangle');
+        else if (ev === 'death') T(0.6, 900, 300, 0.1, 'triangle');
+        else if (ev === 'step') N(0.03, 2000, 2, 0.03);
+        return;
+      case 'scuttler':
+        if (ev === 'idle' || ev === 'alert') for (let i = 0; i < 4; i++) N(0.025, 3500, 6, 0.08, 'bandpass', i * 45);
+        else if (ev === 'attack') { N(0.06, 2800, 3, 0.18); T(0.05, 1800, 900, 0.06, 'square'); }
+        else if (ev === 'hurt') T(0.15, 1700, 2300, 0.1, 'square');
+        else if (ev === 'death') { T(0.5, 2000, 400, 0.1, 'square'); N(0.3, 3000, 2, 0.08); }
+        else if (ev === 'step') N(0.02, 4000, 4, 0.03);
+        return;
+      case 'stalker':
+        if (ev === 'idle') N(0.8, 2400, 3, 0.07);
+        else if (ev === 'alert') { T(0.5, 380, 1300, 0.12, 'sawtooth'); N(0.4, 2000, 2, 0.06); }
+        else if (ev === 'attack') N(0.12, 1600, 1, 0.16);
+        else if (ev === 'hurt') T(0.25, 170, 100, 0.14, 'sawtooth');
+        else if (ev === 'death') { T(0.9, 600, 80, 0.12, 'sawtooth'); N(0.7, 1800, 2, 0.06); }
+        else if (ev === 'step') N(0.04, 900, 2, 0.04);
+        return;
+      case 'brute':
+      case 'warden': {
+        const deep = kind === 'warden' ? 0.7 : 1;
+        if (ev === 'idle') T(0.5, 95 * deep, 75 * deep, 0.14, 'sawtooth');
+        else if (ev === 'alert') { T(1.0, 130 * deep, 70 * deep, 0.2, 'sawtooth'); N(0.9, 250, 0.8, 0.15, 'lowpass'); }
+        else if (ev === 'attack') { N(0.3, 120, 1, 0.3, 'lowpass'); T(0.2, 80, 45, 0.18, 'square'); }
+        else if (ev === 'hurt') T(0.3, 140 * deep, 90 * deep, 0.16, 'sawtooth');
+        else if (ev === 'death') { T(1.4, 120 * deep, 35, 0.2, 'sawtooth'); N(1.0, 180, 0.7, 0.18, 'lowpass'); }
+        else if (ev === 'step') N(0.15, 110, 1, 0.22, 'lowpass');
+        return;
+      }
+      case 'glider':
+        if (ev === 'idle' || ev === 'alert') { T(0.5, 620, 880, 0.06, 'sine'); T(0.6, 880, 600, 0.05, 'sine', 450); }
+        else if (ev === 'hurt') T(0.15, 1200, 1600, 0.08, 'sine');
+        else if (ev === 'death') T(0.9, 900, 200, 0.08, 'sine');
+        return;
+    }
+  }
+
   play(s: Sfx) {
     if (!this.ctx || this.volume <= 0) return;
     switch (s) {

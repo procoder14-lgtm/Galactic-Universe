@@ -57,7 +57,10 @@ export type ServerMessage =
       /** Day/night cycle position 0..1. */
       time: number;
     }
-  | { t: 'creatures'; list: [number, number, number, number, number, number, number][]; proj?: [number, number, number, number][] }
+  /** Creatures: [id, kind, x, y, z, yaw, flags, health %, variant]; projectiles: [id, x, y, z, colour]. */
+  | { t: 'creatures'; list: [number, number, number, number, number, number, number, number, number][]; proj?: [number, number, number, number, number][] }
+  /** One-off creature effects: deaths (death animation), shield blocks, repairs. */
+  | { t: 'cfx'; fx: CreatureFx[] }
   | { t: 'vitals'; health: number; hunger: number; dead: boolean }
   | { t: 'env'; time: number }
   | { t: 'shot'; from: string; origin: Vec3; dir: Vec3; dist: number; item?: string }
@@ -86,6 +89,9 @@ export type ServerMessage =
   | { t: 'chat'; from: string; text: string }
   | { t: 'error'; message: string };
 
+/** A creature effect for the renderer. */
+export interface CreatureFx { k: 'death' | 'block' | 'repair'; id?: number; kind?: number; x: number; y: number; z: number; yaw?: number; variant?: number }
+
 export type InventorySnapshot = ({ item: string; count: number } | null)[];
 export interface TradeItem { item: string; count: number }
 export interface SquadOpView {
@@ -94,4 +100,4 @@ export interface SquadOpView {
   bossHp: [number, number] | null;
 }
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;

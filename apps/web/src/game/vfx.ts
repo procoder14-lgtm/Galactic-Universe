@@ -66,13 +66,21 @@ export class Vfx {
     if (f) f.life = 0;
   }
 
+  private boltMats = new Map<number, THREE.Material>();
+  /** One shared material per bolt colour (drone red, trooper orange, juggernaut violet). */
+  private boltMatFor(color: number) {
+    let m = this.boltMats.get(color);
+    if (!m) { m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.6) }); this.boltMats.set(color, m); }
+    return m;
+  }
+
   /** Enemy projectiles (positions from the sim or server). */
-  syncBolts(list: { id: number; x: number; y: number; z: number }[]) {
+  syncBolts(list: { id: number; x: number; y: number; z: number; color?: number }[]) {
     const seen = new Set<number>();
     for (const p of list) {
       seen.add(p.id);
       let m = this.bolts.get(p.id);
-      if (!m) { m = new THREE.Mesh(this.boltGeo, this.boltMat); this.bolts.set(p.id, m); this.group.add(m); }
+      if (!m) { m = new THREE.Mesh(this.boltGeo, p.color ? this.boltMatFor(p.color) : this.boltMat); this.bolts.set(p.id, m); this.group.add(m); }
       m.position.set(p.x, p.y, p.z);
     }
     for (const [id, m] of this.bolts) if (!seen.has(id)) { this.group.remove(m); this.bolts.delete(id); }

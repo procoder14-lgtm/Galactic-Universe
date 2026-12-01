@@ -68,6 +68,12 @@ foliage · ✅ Bloom, soft shadows, FXAA/SMAA, light shafts · ✅ Procedural no
 ⬜ **Real iPad/Safari measurement of each level** (only emulated / software-GPU tests so far) · ⬜ Cascaded shadows ·
 ⬜ Water depth tint & shoreline foam (needs a depth pass)
 
+## Phase 13 — Living world (v0.10)
+✅ 16 creature/droid kinds with individual voxel models · ✅ Procedural animation + death animations · ✅ Pathfinding, perception,
+personalities, herds/flocks/squads, territory, patrols, noise · ✅ Droid roles (scout, repair, medical, worker, security, combat,
+heavy) · ✅ Structure guards and biome spawning · ✅ Creature audio · ⬜ Hand-made Blender/Blockbench models (glTF) as optional
+High/Ultra upgrade · ⬜ Creature-vs-creature hunting (vulpins hunting) · ⬜ Taming in more species
+
 ## Phase 8 — Complete experience
 🟡 Security (validation, rate limits, hashed credentials, headers, CORS) · 🟡 Accessibility (ARIA, focus styles, UI scale,
 reduced motion) · 🟡 Mobile (touch, portrait/landscape, presets — **real iPad untested**) · 🟡 PWA (install/offline/update
