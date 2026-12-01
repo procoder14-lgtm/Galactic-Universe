@@ -34,6 +34,7 @@ test('create a world, mine a block, save and reload', async ({ page }) => {
 
   await page.evaluate(() => (window.__game as unknown as { uiAction(a: string): void }).uiAction('pause'));
   await page.getByText('Save & quit to menu').click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByText(/Continue/).click();
   await expect(page.locator('.hotbar')).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(500);
@@ -188,6 +189,7 @@ test('exosuit: double jump, dash, slam kills, Suit Bay unlock/equip, survey oper
   expect(r.op).toBe('success');
   await page.evaluate(() => (window as unknown as { __game: G }).__game.uiAction('pause'));
   await page.getByText('Save & quit to menu').click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByText(/Continue/).click();
   await expect(page.locator('.hotbar')).toBeVisible({ timeout: 60_000 });
   const after = await page.evaluate(() => { const p = (window as unknown as { __game: G }).__game.progression; return { suit: p.activeSuit, suits: p.suits.length }; });
@@ -239,7 +241,8 @@ test('shaders menu: switch Off / Lite / Fancy / Ultra in game without errors', a
   test.skip(info.project.name !== 'desktop-chrome', 'desktop only');
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  // The title screen pings the multiplayer server for the live player count; none runs in this test environment.
+  page.on('console', (m) => { if (m.type() === 'error' && !/ERR_CONNECTION_REFUSED/.test(m.text())) errors.push(m.text()); });
   await page.goto('/?debug=1');
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByText('New World').click();
