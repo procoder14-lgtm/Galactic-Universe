@@ -6,6 +6,10 @@
   that bite players who swim near them (not players on the shore). Fish stay in the water, and one stranded on land
   (water mined away) flops and weakens. They spawn in open water at least 3 deep on Verdania and Thalassa.
 - **Hopper** (long-eared, bounding, very shy) and **Shellback** (slow mossy-shelled grazer, rare teal variant).
+- **Texture detail setting** (Settings → Graphics): **Classic 16×16**, **Sharp 24×24** (576 pixels per face: an
+  edge-aware Scale3x pixel-art upscale) or **HD 576×576** (smooth upscale plus seamless per-material surface grain,
+  e.g. stone and sand grain and wood streaks). HD uses about 110 MB of graphics memory, so it's PC only; tablets
+  get Sharp at most. It applies when a world opens.
 - **Raw Fish** and **Grilled Fish** (2× raw fish + coal at a Fabricator).
 - New kinds are appended to the network order, so multiplayer and old saves are unaffected.
 

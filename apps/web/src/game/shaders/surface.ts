@@ -33,13 +33,18 @@ const SPEC: Partial<Record<TextureName, SurfaceSpec>> = {
 const DEFAULT: SurfaceSpec = { bump: 1.6, rough: 0.85, spec: 0.15 };
 
 let cached: THREE.DataArrayTexture | null = null;
+let cachedFor: THREE.DataArrayTexture | null = null;
 
 export function surfaceTextureArray(): THREE.DataArrayTexture {
-  if (cached) return cached;
   const atlas = blockTextureArray();
+  if (cached && cachedFor === atlas) return cached;
+  cached?.dispose();
+  cachedFor = atlas;
   const src = atlas.image.data as Uint8Array;
   const S = atlas.image.width;
   const N = TEXTURES.length;
+  // Higher-resolution textures have gentler per-pixel slopes: scale the bump so relief stays similar.
+  const bumpScale = Math.pow(S / 16, 0.75);
   const out = new Uint8Array(S * S * 4 * N);
   for (let l = 0; l < N; l++) {
     const spec = SPEC[TEXTURES[l]] ?? DEFAULT;
@@ -52,8 +57,8 @@ export function surfaceTextureArray(): THREE.DataArrayTexture {
       // Sobel gradient of brightness (wraps, so tiles stay seamless).
       const dx = (h(x + 1, y - 1) + 2 * h(x + 1, y) + h(x + 1, y + 1)) - (h(x - 1, y - 1) + 2 * h(x - 1, y) + h(x - 1, y + 1));
       const dy = (h(x - 1, y + 1) + 2 * h(x, y + 1) + h(x + 1, y + 1)) - (h(x - 1, y - 1) + 2 * h(x, y - 1) + h(x + 1, y - 1));
-      const nx = Math.max(-1, Math.min(1, -dx * spec.bump * 0.34));
-      const ny = Math.max(-1, Math.min(1, -dy * spec.bump * 0.34));
+      const nx = Math.max(-1, Math.min(1, -dx * spec.bump * 0.34 * bumpScale));
+      const ny = Math.max(-1, Math.min(1, -dy * spec.bump * 0.34 * bumpScale));
       const lum = h(x, y);
       const o = base + (y * S + x) * 4;
       out[o] = Math.round((nx * 0.5 + 0.5) * 255);
@@ -64,8 +69,8 @@ export function surfaceTextureArray(): THREE.DataArrayTexture {
     }
   }
   const t = new THREE.DataArrayTexture(out, S, S, N);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestMipmapLinearFilter;
+  t.magFilter = S > 64 ? THREE.LinearFilter : THREE.NearestFilter;
+  t.minFilter = S > 64 ? THREE.LinearMipmapLinearFilter : THREE.NearestMipmapLinearFilter;
   t.generateMipmaps = true;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.NoColorSpace;

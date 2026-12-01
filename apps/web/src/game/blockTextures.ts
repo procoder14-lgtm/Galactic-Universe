@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TEXTURES, type TextureName } from '@galactic/shared';
+import { DETAIL_SIZE, upscaleLayer, type TextureDetail } from './textureDetail';
 
 /**
  * Original 16×16 pixel-art block textures, drawn procedurally at start-up (no image downloads,
@@ -439,15 +440,31 @@ function paint(name: TextureName, out: Uint8Array, offset: number) {
 }
 
 let cached: THREE.DataArrayTexture | null = null;
+let detail: TextureDetail = 'classic';
 
-/** The block texture array (one 16×16 layer per name in shared/textures.ts). */
+/** Choose the texture detail (takes effect the next time the texture array is built, i.e. when a world opens). */
+export function setTextureDetail(d: TextureDetail) {
+  if (d === detail) return;
+  detail = d;
+  cached?.dispose();
+  cached = null;
+}
+export function textureDetail() { return detail; }
+
+/** The block texture array (one layer per name in shared/textures.ts; 16×16, 24×24 or 576×576 — see textureDetail.ts). */
 export function blockTextureArray(): THREE.DataArrayTexture {
   if (cached) return cached;
-  const data = new Uint8Array(S * S * 4 * TEXTURES.length);
-  TEXTURES.forEach((name, i) => paint(name, data, i * S * S * 4));
-  const t = new THREE.DataArrayTexture(data, S, S, TEXTURES.length);
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestMipmapLinearFilter; // crisp up close, no shimmer far away
+  const size = DETAIL_SIZE[detail];
+  const layer16 = new Uint8Array(S * S * 4);
+  const data = new Uint8Array(size * size * 4 * TEXTURES.length);
+  TEXTURES.forEach((name, i) => {
+    paint(name, layer16, 0);
+    data.set(upscaleLayer(layer16, size, name, i * 7919 + 13), i * size * size * 4);
+  });
+  const t = new THREE.DataArrayTexture(data, size, size, TEXTURES.length);
+  // Pixel art stays crisp up close; HD is smoothly filtered.
+  t.magFilter = detail === 'hd' ? THREE.LinearFilter : THREE.NearestFilter;
+  t.minFilter = detail === 'hd' ? THREE.LinearMipmapLinearFilter : THREE.NearestMipmapLinearFilter; // no shimmer far away
   t.generateMipmaps = true;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.NoColorSpace;

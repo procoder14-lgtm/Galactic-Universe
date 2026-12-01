@@ -42,6 +42,15 @@ export function SettingsPanel({ settings, onChange, onClose, status }: { setting
         {heavyOnWeak && <p className="warn">This device may struggle with {settings.quality}. Shadows and long view distances use a lot of memory — if the game reloads or stutters, choose Low.</p>}
         {!device.webgl2 && <p className="warn">WebGL 2 is not available in this browser; the game cannot render here.</p>}
         {q.antialias && <p className="hint">Anti-aliasing changes apply the next time you open a world.</p>}
+        <div className="field">Texture detail (pixels on each block face)
+          <div className="seg" role="radiogroup" aria-label="Texture detail">
+            {([['classic', 'Classic 16×16'], ['sharp', 'Sharp 24×24'], ['hd', 'HD 576×576']] as const).map(([v, label]) => (
+              <button key={v} role="radio" aria-checked={(settings.textureDetail ?? 'classic') === v} className={(settings.textureDetail ?? 'classic') === v ? 'on' : ''}
+                disabled={v === 'hd' && device.touch} onClick={() => set('textureDetail', v)}>{label}{v === 'hd' && device.touch ? ' (PC only)' : ''}</button>
+            ))}
+          </div>
+        </div>
+        <p className="hint">Texture detail applies the next time you open a world. HD uses about 110 MB of graphics memory and takes a few seconds to prepare, so it is for PCs; tablets use Sharp at most.</p>
         <label className="toggle"><input type="checkbox" checked={settings.distantTerrain} onChange={(e) => set('distantTerrain', e.target.checked)} /> Distant terrain (low-detail horizon out to {q.lodRadius} blocks)</label>
         <label className="toggle"><input type="checkbox" checked={settings.fpsCap30} onChange={(e) => set('fpsCap30', e.target.checked)} /> Cap at 30 FPS (saves battery, keeps tablets cool)</label>
         <label className="toggle"><input type="checkbox" checked={settings.showMinimap !== false} onChange={(e) => set('showMinimap', e.target.checked)} /> Minimap and compass</label>

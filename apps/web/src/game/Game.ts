@@ -29,7 +29,8 @@ import type { PostFX } from './shaders/post';
 import { SkyTraffic } from './skyTraffic';
 import { PlanarReflection } from './shaders/reflection';
 const tmpV2D = new THREE.Vector2();
-import { blockTextureArray } from './blockTextures';
+import { blockTextureArray, setTextureDetail, textureDetail } from './blockTextures';
+import type { TextureDetail } from './textureDetail';
 import { LodManager } from './lod';
 import { SHIP, buildShipMesh } from './ship';
 import { Vfx } from './vfx';
@@ -50,6 +51,8 @@ export interface Settings {
   autoJump: boolean;
   fpsCap30: boolean;
   showStats: boolean;
+  /** Block texture resolution: 'classic' 16×16, 'sharp' 24×24, 'hd' 576×576 (PCs only). Applies when a world opens. */
+  textureDetail?: TextureDetail;
   /** Minimap and compass in the corner of the HUD. */
   showMinimap?: boolean;
   invertY: boolean;
@@ -307,7 +310,11 @@ export class Game {
     }
     this.scene.add(this.hemi, this.sun, this.sun.target);
 
+    // Texture detail (Classic 16 / Sharp 24 / HD 576). HD needs ~110 MB of GPU memory, so never on tablets/phones.
+    const td = settings.textureDetail ?? 'classic';
+    setTextureDetail(td === 'hd' && opts.touch ? 'sharp' : td);
     const atlas = blockTextureArray();
+    if (textureDetail() === 'hd') atlas.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     const materials = {
       opaque: new THREE.MeshLambertMaterial({ vertexColors: true }),
       translucent: new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 1, depthWrite: false }),
