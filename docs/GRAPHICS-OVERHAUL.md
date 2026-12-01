@@ -153,3 +153,17 @@ limited to Cinematic.
   `pnpm test:e2e -- --trace off` 11/11 ✅ · no console or shader errors in any screenshot run.
 - **Not verified:** a real iPad 10 (Safari) and real desktop GPUs, especially Cinematic GTAO cost. Bisecting also
   showed traffic, minimap and sky bodies within run-to-run noise on the software renderer.
+
+### Ultra Pro Max ✅ (own section in Settings; never automatic)
+- **Mirror-like water** (`shaders/reflection.ts`): the scene is rendered a second time from a camera mirrored in
+  the sea plane (y = 33), at half resolution (0.35× on touch), with an oblique near plane so nothing under the water
+  leaks in. Sea-level water samples it through a projective matrix and ripples it with the wave normal. Hands and
+  items are hidden in that pass, and water discards itself. It's skipped under water, on stations, and on planets
+  whose liquid isn't water. If it fails, the effect switches itself off.
+- **Golden-hour sky:** painted fbm cloud banks in the sky dome, gold on the sun side with lavender bellies at sunset
+  and dark at night. Block clouds are hidden, and planets and moons draw 1.9× larger.
+- **Grade:** extra saturation, warm highlights and teal shadows in the lens pass; bloom ×1.4 with a wider radius;
+  light shafts at 0.9.
+- When frames drop, the governor switches reflections off first. The e2e test switches Ultra Pro Max on and off in
+  game with no errors.
+- Screenshots: `upm-ultra-0.74.png` vs `upm-max-0.74.png`.

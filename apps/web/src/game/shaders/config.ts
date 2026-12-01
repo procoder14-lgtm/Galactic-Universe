@@ -3,14 +3,17 @@
  * The level decides which effects are *available*; the switches let players turn any one off;
  * the governor can switch expensive ones off at run time if the frame rate suffers.
  */
-export type ShaderLevel = 'off' | 'lite' | 'fancy' | 'ultra' | 'cinematic';
-export const SHADER_LEVELS: ShaderLevel[] = ['off', 'lite', 'fancy', 'ultra', 'cinematic'];
+export type ShaderLevel = 'off' | 'lite' | 'fancy' | 'ultra' | 'cinematic' | 'max';
+export const SHADER_LEVELS: ShaderLevel[] = ['off', 'lite', 'fancy', 'ultra', 'cinematic', 'max'];
+/** Display names ('max' is shown as its own "Ultra Pro Max" section in Settings). */
+export const LEVEL_NAME: Record<ShaderLevel, string> = { off: 'Off', lite: 'Lite', fancy: 'Fancy', ultra: 'Ultra', cinematic: 'Cinematic', max: 'Ultra Pro Max' };
 
 export type ShaderEffect =
   | 'grading' | 'sky' | 'fog' | 'water' | 'wet' | 'glow' | 'foliage' | 'variation' | 'traffic'   // Lite (in-material, ~free)
   | 'bloom' | 'shadows' | 'aa' | 'godrays'                               // Fancy (extra passes)
   | 'detail' | 'clouds'                                                  // Ultra
-  | 'ao' | 'lens';                                                       // Cinematic
+  | 'ao' | 'lens'                                                        // Cinematic
+  | 'reflect' | 'skyart';                                                // Ultra Pro Max
 
 export const EFFECT_INFO: Record<ShaderEffect, { label: string; level: ShaderLevel; hint: string }> = {
   grading: { label: 'Cinematic colour grading', level: 'lite', hint: 'Filmic contrast, warm highlights, cool shadows' },
@@ -29,13 +32,15 @@ export const EFFECT_INFO: Record<ShaderEffect, { label: string; level: ShaderLev
   detail: { label: 'Detailed block surfaces', level: 'ultra', hint: 'Normal, roughness and specular maps on every block' },
   clouds: { label: 'Enhanced clouds', level: 'ultra', hint: 'Two cloud layers, more clouds, sunset lighting' },
   ao: { label: 'Ambient occlusion (GTAO)', level: 'cinematic', hint: 'Soft contact shadows in corners, under trees and around creatures (heavy)' },
+  reflect: { label: 'Mirror-like water', level: 'max', hint: 'Lakes and seas reflect the terrain, sky, ships and lights (renders the scene twice)' },
+  skyart: { label: 'Golden-hour sky', level: 'max', hint: 'Painted, sunlit cloud banks and huge planets in the sky instead of block clouds' },
   lens: { label: 'Film lens', level: 'cinematic', hint: 'Vignette, fine film grain and slight lens fringing at the edges' },
 };
 
 export const EFFECTS = Object.keys(EFFECT_INFO) as ShaderEffect[];
 
 /** Most expensive first: what the governor switches off when frames drop. */
-export const DOWNGRADE_ORDER: ShaderEffect[] = ['ao', 'godrays', 'shadows', 'detail', 'bloom', 'clouds', 'aa'];
+export const DOWNGRADE_ORDER: ShaderEffect[] = ['reflect', 'ao', 'godrays', 'shadows', 'detail', 'bloom', 'clouds', 'aa'];
 
 /** Effects that are on by default for a level on a given class of device. */
 export function defaultOn(effect: ShaderEffect, touch: boolean): boolean {
@@ -76,6 +81,9 @@ export function recommendedShaderLevel(device: { touch: boolean; recommended: st
 
 /** Whether these features need the post-processing chain (bloom, anti-aliasing or light shafts). */
 export function postWanted(f: ShaderFeatures) { return f.on.bloom || f.on.aa || f.on.godrays || f.on.ao || f.on.lens; }
+
+/** Cinematic or above: stronger bloom and rays, film lens. */
+export const isCinematic = (l: ShaderLevel) => l === 'cinematic' || l === 'max';
 
 /** True when the level is at least `min` (e.g. Cinematic counts as Ultra for shadow resolution). */
 export function atLeast(level: ShaderLevel, min: ShaderLevel) { return rank(level) >= rank(min); }

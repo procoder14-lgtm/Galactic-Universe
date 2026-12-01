@@ -257,6 +257,15 @@ test('shaders menu: switch Off / Lite / Fancy / Ultra in game without errors', a
     await page.waitForTimeout(1500);
     expect(await level()).toBe(l.toLowerCase());
   }
+  // The separate Ultra Pro Max section: on (mirror water, painted sky) and back off, with no errors.
+  await page.getByRole('button', { name: 'Turn on Ultra Pro Max' }).click();
+  await page.waitForTimeout(2500);
+  expect(await level()).toBe('max');
+  await page.getByRole('button', { name: /Ultra Pro Max is ON/ }).click();
+  await page.waitForTimeout(1500);
+  expect(await level()).not.toBe('max');
+  await page.getByRole('radiogroup', { name: 'Shader level' }).getByRole('radio', { name: /^Lite/ }).click();
+  await page.waitForTimeout(1000);
   // Individual effect switch.
   await page.getByLabel('Water reflections').uncheck();
   await page.waitForTimeout(500);

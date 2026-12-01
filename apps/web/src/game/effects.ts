@@ -127,6 +127,8 @@ export class Sky {
   /** Shader-pack sky (richer gradient, moon, cool nights) and enhanced (two-layer) clouds. */
   private fx = false;
   private highClouds: THREE.Group | null = null;
+  /** Ultra Pro Max painted sky (block clouds hidden). */
+  art = false;
   /** Current sky colours and sun state, read by the environment lighting and water reflections. */
   readonly zenith = new THREE.Color();
   readonly horizon = new THREE.Color();
@@ -147,6 +149,8 @@ export class Sky {
       uBodyCol2: { value: new THREE.Color(0x8a5a3a) }, uBodySize: { value: 0.09 }, uRing: { value: 1 },
       uMoon2Dir: { value: new THREE.Vector3(-0.5, 0.6, 0.62).normalize() }, uNebAxis: { value: new THREE.Vector3(0.3, 0.2, 0.93).normalize() },
       uNebA: { value: new THREE.Color(0x6a2a8a) }, uNebB: { value: new THREE.Color(0x1a5a8a) },
+      // Ultra Pro Max: painted golden-hour cloud banks and bigger sky bodies.
+      uArt: { value: 0 }, uT: { value: 0 }, uBodyScale: { value: 1 },
     };
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(800, 24, 12),
@@ -158,6 +162,7 @@ export class Sky {
           uniform float uFx; uniform float uNight; uniform float uLow;
           uniform float uBody; uniform vec3 uBodyDir; uniform vec3 uBodyCol; uniform vec3 uBodyCol2; uniform float uBodySize; uniform float uRing;
           uniform vec3 uMoon2Dir; uniform vec3 uNebAxis; uniform vec3 uNebA; uniform vec3 uNebB;
+          uniform float uArt; uniform float uT; uniform float uBodyScale;
           varying vec3 vDir;
           float sh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
           float sn(vec3 p) {
@@ -232,13 +237,29 @@ export class Sky {
                     col += mix(uNebA, uNebB, n2) * bandN * smoothstep(0.35, 0.8, n1) * uNight * 0.55;
                   }
                 }
-                vec4 g = body(d, uBodyDir, uBodySize, uBodyCol, uBodyCol2, uRing, sd, 1.0);
+                vec4 g = body(d, uBodyDir, uBodySize * uBodyScale, uBodyCol, uBodyCol2, uRing, sd, 1.0);
                 // By day bodies add light like a pale daytime moon (the dark side vanishes into the blue);
                 // at night they cover the stars and nebula.
                 vec3 dayC = col + g.rgb * g.a * 0.75, nightC = mix(col, g.rgb, g.a);
                 col = mix(dayC, nightC, uNight);
-                vec4 m2 = body(d, uMoon2Dir, 0.022, vec3(0.78, 0.76, 0.72), vec3(0.45, 0.44, 0.42), 0.0, sd, 0.0);
+                vec4 m2 = body(d, uMoon2Dir, 0.022 * uBodyScale, vec3(0.78, 0.76, 0.72), vec3(0.45, 0.44, 0.42), 0.0, sd, 0.0);
                 col = mix(col + m2.rgb * m2.a * 0.6, mix(col, m2.rgb, m2.a), uNight);
+              }
+            }
+            if (uArt > 0.5 && uFx > 0.5 && d.y > 0.0) {
+              // Painted cloud banks: fbm on a curved sky plane, lit gold from the sun side at sunrise/sunset,
+              // with lavender shadowed bellies, fading toward the zenith and into the horizon haze.
+              vec2 cp = d.xz / (d.y + 0.14) * 1.5 + vec2(uT * 0.006, uT * 0.0025);
+              float n = sn(vec3(cp, 0.0)) * 0.5 + sn(vec3(cp * 2.03, 1.7)) * 0.25 + sn(vec3(cp * 4.1, 3.3)) * 0.15 + sn(vec3(cp * 8.3, 5.1)) * 0.1;
+              float cov = smoothstep(0.44, 0.7, n) * smoothstep(0.0, 0.1, d.y) * (1.0 - 0.7 * smoothstep(0.45, 0.95, d.y));
+              if (cov > 0.002) {
+                float th = smoothstep(0.52, 0.85, n);
+                float toward = pow(max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), normalize(vec3(sd.x, 0.0, sd.z) + 1e-4)), 0.0), 2.0);
+                vec3 lit = mix(vec3(1.02, 1.0, 0.97), uSunColor * vec3(1.3, 0.92, 0.7), uLow * 0.9) * (1.0 + toward * (0.25 + uLow * 0.9));
+                vec3 shade = mix(vec3(0.62, 0.67, 0.78), vec3(0.45, 0.27, 0.45), uLow);
+                vec3 cc = mix(lit, shade, th * 0.7);
+                cc = mix(cc, vec3(0.07, 0.09, 0.17), uNight * 0.88);
+                col = mix(col, cc, cov * 0.94);
               }
             }
             gl_FragColor = vec4(col, 1.0);
@@ -327,9 +348,14 @@ export class Sky {
   }
 
   /** Shader pack switches: richer sky + moon, clouds on every preset, and enhanced two-layer clouds. */
-  setFx(sky: boolean, enhancedClouds: boolean) {
+  setFx(sky: boolean, enhancedClouds: boolean, art = false) {
     this.fx = sky && !this.space;
     this.uniforms.uFx.value = this.fx ? 1 : 0;
+    this.art = art && this.fx;
+    this.uniforms.uArt.value = this.art ? 1 : 0;
+    this.uniforms.uBodyScale.value = this.art ? 1.9 : 1;
+    this.clouds.visible = !this.art;
+    if (this.highClouds) this.highClouds.visible = !this.art;
     if (this.space) return;
     // Clouds are a single draw call now, so the shader pack turns them on even where the preset didn't.
     if ((this.withClouds || this.fx) && !this.cloudList.some((c) => !c.extra)) this.addClouds(26, 4242, false);
@@ -407,6 +433,7 @@ export class Sky {
 
   update(dt: number, cam: THREE.Vector3, skyColor: THREE.Color, fog: THREE.Fog) {
     this.time = (this.time + dt / this.dayLength) % 1;
+    this.uniforms.uT.value = ((this.uniforms.uT.value as number) + dt) % 20000;
     const d = this.space ? 0 : this.daylight;
     const sun = this.sunDirection(new THREE.Vector3());
     const u = this.uniforms;

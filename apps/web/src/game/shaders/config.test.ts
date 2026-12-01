@@ -18,6 +18,9 @@ describe('shader pack configuration', () => {
     const cine = resolveFeatures({ level: 'cinematic', toggles: {} }, false);
     expect(cine.on.ao && cine.on.lens && cine.on.detail && cine.on.variation && postWanted(cine)).toBe(true);
     expect(atLeast('cinematic', 'ultra') && !atLeast('fancy', 'ultra')).toBe(true);
+    const max = resolveFeatures({ level: 'max', toggles: {} }, false);
+    expect(max.on.reflect && max.on.skyart && max.on.ao && max.on.lens).toBe(true);
+    expect(cine.on.reflect || cine.on.skyart).toBe(false);
   });
 
   it('players can switch individual effects off; touch devices skip light shafts by default', () => {

@@ -7,7 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import type { ShaderFeatures } from './config';
+import { isCinematic, type ShaderFeatures } from './config';
 
 /**
  * Light shafts ("god rays"): a short radial blur toward the sun of only the brightest pixels near it,
@@ -52,10 +52,11 @@ const LensShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     uTime: { value: 0 },
+    uGrade: { value: 0 },
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime;
+    uniform sampler2D tDiffuse; uniform float uTime; uniform float uGrade;
     varying vec2 vUv;
     float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
@@ -63,6 +64,9 @@ const LensShader = {
       float r2 = dot(c, c);
       vec2 off = c * r2 * 0.012;
       vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+      // Ultra Pro Max grade: richer saturation, warm highlights and teal-leaning shadows.
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(col, mix(vec3(l), col, 1.22) * mix(vec3(0.94, 0.98, 1.06), vec3(1.07, 1.0, 0.9), smoothstep(0.15, 0.75, l)), uGrade);
       col *= mix(1.0, smoothstep(0.85, 0.18, r2 * 1.6), 0.55);
       float g = h(gl_FragCoord.xy + fract(uTime * 7.31) * 113.0) - 0.5;
       col += g * 0.035 * (1.0 - dot(col, vec3(0.33)));
@@ -123,13 +127,14 @@ export class PostFX {
     }
     if (f.on.bloom) {
       // Bloom at half resolution (cheap enough for tablets); only bright things glow.
-      const cine = f.level === 'cinematic';
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), (touch ? 0.32 : 0.38) * (cine ? 1.3 : 1), cine ? 0.55 : 0.4, half ? (cine ? 0.92 : 1.0) : 0.88);
+      const cine = isCinematic(f.level);
+      const max = f.level === 'max';
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), (touch ? 0.32 : 0.38) * (max ? 1.4 : cine ? 1.3 : 1), max ? 0.65 : cine ? 0.55 : 0.4, half ? (cine ? 0.92 : 1.0) : 0.88);
       this.composer.addPass(this.bloom);
     }
     this.composer.addPass(new OutputPass());
     if (f.on.aa) {
-      if ((f.level === 'ultra' || f.level === 'cinematic') && !touch) {
+      if ((f.level === 'ultra' || isCinematic(f.level)) && !touch) {
         this.smaa = new SMAAPass();
         this.composer.addPass(this.smaa);
       } else {
@@ -139,6 +144,7 @@ export class PostFX {
     }
     if (f.on.lens) {
       this.lens = new ShaderPass(LensShader);
+      this.lens.material.uniforms.uGrade.value = f.level === 'max' ? 1 : 0;
       this.composer.addPass(this.lens);
     }
     this.setSize(size.x, size.y);

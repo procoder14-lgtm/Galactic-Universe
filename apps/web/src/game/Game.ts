@@ -27,12 +27,14 @@ import { ShaderGovernor } from './shaders/governor';
 import { surfaceTextureArray } from './shaders/surface';
 import type { PostFX } from './shaders/post';
 import { SkyTraffic } from './skyTraffic';
+import { PlanarReflection } from './shaders/reflection';
+const tmpV2D = new THREE.Vector2();
 import { blockTextureArray } from './blockTextures';
 import { LodManager } from './lod';
 import { SHIP, buildShipMesh } from './ship';
 import { Vfx } from './vfx';
 import { buildViewModel, disposeViewModel, poseViewModel } from './viewmodel';
-import { WORLD_HEIGHT, type PlanetId } from '@galactic/shared';
+import { SEA_LEVEL, WORLD_HEIGHT, type PlanetId } from '@galactic/shared';
 import { GamepadInput, InputState, attachKeyboardMouse } from './input';
 import { DynamicResolution, PRESETS, type QualityPreset } from './quality';
 import type { NetClient } from './net';
@@ -448,6 +450,7 @@ export class Game {
     this.post?.dispose();
     this.post = null;
     this.setTraffic(false);
+    this.reflection?.dispose();
     // The network client is owned by the App session (closed on quit), not by the engine.
     this.opts.net && (this.opts.net.client.onMessage = this.opts.net.client.onStatus = undefined);
     this.chunks.dispose();
@@ -577,7 +580,8 @@ export class Game {
     if (key === this.shaderKey) return;
     this.shaderKey = key;
     this.renderer.toneMapping = this.fx.on.grading ? THREE.CustomToneMapping : THREE.NoToneMapping;
-    this.sky.setFx(this.fx.on.sky, this.fx.on.clouds);
+    this.sky.setFx(this.fx.on.sky, this.fx.on.clouds, this.fx.on.skyart);
+    if (!this.fx.on.reflect && this.reflection) { this.reflection.dispose(); this.reflection = null; this.lightUniforms.uReflTex.value = null; }
     this.setTraffic(this.fx.on.traffic && !this.isStation);
     // Ultra: generate the surface maps once, the first time they are needed.
     if (this.fx.on.detail && !this.lightUniforms.uSurface.value) {
@@ -648,8 +652,40 @@ export class Game {
     }).catch((e) => { console.error('[shaders] could not load post-processing', e); this.postFailed = true; });
   }
 
+  private reflection: PlanarReflection | null = null;
+  /** Ultra Pro Max: render the mirror image for sea-level water before the main frame. */
+  private updateReflection() {
+    const u = this.lightUniforms;
+    const want = this.fx.on.reflect && this.fx.on.water && !this.isStation && !this.hud.underwater && PLANETS[this.world.planet].liquid === Block.Water;
+    if (!want) { u.uReflTex.value = null; return; }
+    if (!this.reflection) {
+      const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      const ext = this.renderer.extensions;
+      this.reflection = new PlanarReflection(size.x, size.y, ext.has('EXT_color_buffer_half_float') || ext.has('EXT_color_buffer_float'), this.opts.touch ? 0.35 : 0.5);
+    }
+    const size = this.renderer.getDrawingBufferSize(tmpV2D);
+    if (this.reflection.target.width !== Math.max(1, Math.round(size.x * (this.opts.touch ? 0.35 : 0.5)))) this.reflection.setSize(size.x, size.y);
+    const planeY = SEA_LEVEL + 1;
+    // Hide what must not be mirrored: the first-person hands/items and the water itself (shader discards it).
+    const hv = this.held.visible, ov = this.heldOff.visible;
+    this.held.visible = this.heldOff.visible = false;
+    u.uReflPass.value = 1;
+    u.uReflY.value = planeY;
+    let ok: boolean;
+    try { ok = this.reflection.update(this.renderer, this.scene, this.camera, planeY); } finally {
+      u.uReflPass.value = 0;
+      this.held.visible = hv; this.heldOff.visible = ov;
+    }
+    u.uReflTex.value = ok ? this.reflection.target.texture : null;
+    u.uReflMat.value.copy(this.reflection.matrix);
+  }
+
   /** Draw the frame: through the post chain when there is one, directly otherwise (and as a fallback). */
   private renderFrame(dt: number) {
+    try { this.updateReflection(); } catch (e) {
+      console.error('[shaders] water reflection failed — switched off', e);
+      this.governor.disabled.add('reflect'); this.reflection?.dispose(); this.reflection = null; this.applyShaders();
+    }
     if (this.post) {
       try {
         if (this.fx.on.godrays) this.updateGodrays();
@@ -678,7 +714,7 @@ export class Game {
     if (facing <= 0.1 || p.z > 1) { this.post!.setSun(null, 0, this.sky.sunColor); return; }
     this.godUv.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
     const edge = Math.max(Math.abs(p.x), Math.abs(p.y));
-    const strength = (this.fx.level === 'cinematic' ? 0.75 : 0.55) * Math.min(1, d * 1.5) * THREE.MathUtils.clamp(1.6 - edge, 0, 1) * (this.weather?.raining ? 0.3 : 1);
+    const strength = (this.fx.level === 'max' ? 0.9 : this.fx.level === 'cinematic' ? 0.75 : 0.55) * Math.min(1, d * 1.5) * THREE.MathUtils.clamp(1.6 - edge, 0, 1) * (this.weather?.raining ? 0.3 : 1);
     this.post!.setSun(this.godUv, strength, this.sky.sunColor);
   }
 
@@ -2535,7 +2571,8 @@ export class Game {
       this.hud.underwater = underwater; this.emit();
       if (!underwater) this.applyFog(this.weather?.intensity ?? 0);
       // The sky dome, stars and clouds ignore fog; hide them under water so the surface reads as murky water.
-      this.sky.dome.visible = this.sky.clouds.visible = !underwater;
+      this.sky.dome.visible = !underwater;
+      this.sky.clouds.visible = !underwater && !this.sky.art;
     }
     if (underwater) {
       // Under water: short, deep blue-green fog that darkens with depth and at night.

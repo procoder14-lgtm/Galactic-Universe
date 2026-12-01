@@ -436,3 +436,9 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .title.compact { margin: 1vh 0 2vh; }
 .title.compact h1 { font-size: clamp(1.6rem, 5vw, 2.6rem); }
 .credits p { line-height: 1.5; }
+
+/* Settings: the separate "Ultra Pro Max" section. */
+.settings fieldset.upm { border: 1px solid rgba(255, 170, 80, 0.55); background: linear-gradient(135deg, rgba(255, 140, 60, 0.12), rgba(176, 124, 255, 0.12)); }
+.settings fieldset.upm legend { color: #ffc87a; font-weight: 800; letter-spacing: 0.08em; }
+.settings fieldset.upm.active { box-shadow: 0 0 18px rgba(255, 170, 80, 0.35); }
+.upm-btn { width: 100%; }

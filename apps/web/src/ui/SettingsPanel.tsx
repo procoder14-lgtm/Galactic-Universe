@@ -1,6 +1,6 @@
 import type { Settings } from '../game/Game';
 import { PRESETS, detectDevice, type QualityPreset } from '../game/quality';
-import { EFFECTS, EFFECT_INFO, SHADER_LEVELS, defaultOn, recommendedShaderLevel, type ShaderEffect, type ShaderLevel } from '../game/shaders/config';
+import { EFFECTS, EFFECT_INFO, LEVEL_NAME, SHADER_LEVELS, defaultOn, recommendedShaderLevel, type ShaderEffect, type ShaderLevel } from '../game/shaders/config';
 
 const device = detectDevice();
 const recShader = recommendedShaderLevel(device);
@@ -9,6 +9,7 @@ const LEVEL_TEXT: Record<ShaderLevel, string> = {
   lite: 'Cinematic colour, warm sunsets, blue moonlit nights, haze, reflective water, wet rain, glowing lights and leaves lit by the sun. Almost free — recommended for iPad and low-end computers.',
   fancy: 'Lite + bloom, soft sun and moon shadows, anti-aliasing and light shafts. Needs a decent GPU.',
   ultra: 'Fancy + detailed block surfaces (normal, roughness and specular maps), sharper shadows, SMAA, two cloud layers and advanced water. For strong desktops.',
+  max: 'Everything in Cinematic, plus mirror-like water that reflects the world, painted golden-hour cloud banks, huge planets in the sky, a richer colour grade and the strongest bloom and light shafts. Gaming PCs only.',
   cinematic: 'Ultra + ambient occlusion, stronger bloom and light shafts, and a film lens (vignette, grain). For screenshots and gaming PCs — never chosen automatically.',
 };
 const rank = (l: ShaderLevel) => SHADER_LEVELS.indexOf(l);
@@ -48,12 +49,21 @@ export function SettingsPanel({ settings, onChange, onClose, status }: { setting
         <label className="range">Field of view <span>{settings.fov}°</span>
           <input type="range" min={55} max={100} value={settings.fov} onChange={(e) => set('fov', Number(e.target.value))} /></label>
       </fieldset>
+      <fieldset className={`upm ${sh.level === 'max' ? 'active' : ''}`}>
+        <legend>✦ Ultra Pro Max</legend>
+        <p className="hint">{LEVEL_TEXT.max}</p>
+        <button className={`btn ${sh.level === 'max' ? '' : 'primary'} upm-btn`} aria-pressed={sh.level === 'max'}
+          onClick={() => setShaders({ ...sh, level: sh.level === 'max' ? (rank(recShader) >= rank('fancy') ? 'ultra' : recShader) : 'max' })}>
+          {sh.level === 'max' ? 'Ultra Pro Max is ON — turn off' : 'Turn on Ultra Pro Max'}
+        </button>
+        {sh.level === 'max' && device.touch && <p className="warn">Tablets and phones will struggle with Ultra Pro Max (the world is drawn twice for the water reflections). If it gets slow, the game switches the heaviest effects off by itself.</p>}
+      </fieldset>
       <fieldset>
         <legend>Shaders</legend>
         <div className="seg" role="radiogroup" aria-label="Shader level">
-          {SHADER_LEVELS.map((l) => (
+          {SHADER_LEVELS.filter((l) => l !== 'max').map((l) => (
             <button key={l} role="radio" aria-checked={sh.level === l} className={sh.level === l ? 'on' : ''} onClick={() => setShaders({ ...sh, level: l })}>
-              {l[0].toUpperCase() + l.slice(1)}{l === recShader ? ' ★' : ''}
+              {LEVEL_NAME[l]}{l === recShader ? ' ★' : ''}
             </button>
           ))}
         </div>
@@ -70,7 +80,7 @@ export function SettingsPanel({ settings, onChange, onClose, status }: { setting
               return (
                 <label key={e} className={`toggle ${avail ? '' : 'dim'}`} title={EFFECT_INFO[e].hint}>
                   <input type="checkbox" disabled={!avail} checked={avail && on} onChange={(ev) => setShaders({ ...sh, toggles: { ...sh.toggles, [e]: ev.target.checked } })} />
-                  {' '}{EFFECT_INFO[e].label}{!avail && <small> ({EFFECT_INFO[e].level[0].toUpperCase() + EFFECT_INFO[e].level.slice(1)})</small>}
+                  {' '}{EFFECT_INFO[e].label}{!avail && <small> ({LEVEL_NAME[EFFECT_INFO[e].level]})</small>}
                   <small className="fx-hint">{EFFECT_INFO[e].hint}</small>
                 </label>
               );

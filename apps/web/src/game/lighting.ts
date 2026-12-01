@@ -32,6 +32,11 @@ export interface VoxelUniforms {
   uLowSun: { value: number };
   uRain: { value: number };
   uSurface: { value: THREE.DataArrayTexture | null };
+  // Ultra Pro Max planar water reflection.
+  uReflTex: { value: THREE.Texture | null };
+  uReflMat: { value: THREE.Matrix4 };
+  uReflY: { value: number };
+  uReflPass: { value: number };
 }
 
 export function newVoxelUniforms(): VoxelUniforms {
@@ -40,6 +45,7 @@ export function newVoxelUniforms(): VoxelUniforms {
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 0.95, 0.85) },
     uZenith: { value: new THREE.Color(0x3a70c8) }, uHorizon: { value: new THREE.Color(0xc4e0f8) },
     uDay: { value: 1 }, uLowSun: { value: 0 }, uRain: { value: 0 }, uSurface: { value: null },
+    uReflTex: { value: null }, uReflMat: { value: new THREE.Matrix4() }, uReflY: { value: 33 }, uReflPass: { value: 0 },
   };
 }
 
@@ -56,6 +62,7 @@ function defines(fx: ShaderFeatures, kind: string): string {
   if (on.detail && kind !== 'emissive') d.push('FX_DETAIL');
   if (on.bloom) d.push('FX_HDR');
   if (on.variation) d.push('FX_VARIATION');
+  if (on.reflect && on.water && kind === 'translucent') d.push('FX_REFLECT');
   return d.map((x) => `#define ${x}\n`).join('');
 }
 
@@ -133,7 +140,10 @@ export function applyVoxelMaterial(
         varying float vLayer;
         ${lit ? 'varying float vSky;\nvarying float vBlock;' : ''}
         ${GLSL_COMMON}
-        ${VARY_GLSL}`)
+        ${VARY_GLSL}
+        #ifdef FX_REFLECT
+        uniform sampler2D uReflTex; uniform mat4 uReflMat; uniform float uReflY; uniform float uReflPass;
+        #endif`)
       .replace('#include <map_fragment>', `
         float lyr = floor(vLayer + 0.5);
         vec2 tuv2 = vTexUv;
@@ -204,6 +214,18 @@ export function applyVoxelMaterial(
           float fres = 0.02 + 0.98 * pow(1.0 - max(dot(-V, wn), 0.0), 5.0);
           waterF = mix(0.25, 0.92, fres);
           waterRefl = skyColor(R);
+          #ifdef FX_REFLECT
+          if (uReflPass > 0.5) discard; // water itself never appears in its own reflection
+          if (nW.y > 0.5 && abs(vWorld.y - uReflY) < 0.7) {
+            // Mirror image of the scene, rippled by the wave normal.
+            vec4 rp = uReflMat * vec4(vWorld.x + wn.x * 0.9, uReflY, vWorld.z + wn.z * 0.9, 1.0);
+            vec2 ruv = rp.xy / rp.w;
+            if (all(greaterThan(ruv, vec2(0.002))) && all(lessThan(ruv, vec2(0.998)))) {
+              waterRefl = texture(uReflTex, ruv).rgb;
+              waterF = mix(0.4, 0.96, fres);
+            }
+          }
+          #endif
           glint = pow(max(dot(R, uSunDir), 0.0), 260.0) * 5.0 + pow(max(dot(R, uSunDir), 0.0), 40.0) * 0.25;
           texel.rgb *= vec3(0.75, 0.88, 0.95);
           texel.a = mix(texel.a, 0.94, fres * 0.7);
