@@ -329,6 +329,7 @@ export class Game {
     this.applyFog();
 
     this.sky = new Sky(skyColor.clone(), new THREE.Color(planet.fog), q.clouds, q.stars, planet.kind === 'station');
+    this.sky.setBodies(opts.net ? opts.net.welcome.planet : save.planet);
     if (opts.net) this.sky.time = opts.net.welcome.time ?? this.sky.time;
     this.scene.add(this.sky.dome, this.sky.stars, this.sky.clouds);
     this.sky.setFar(this.camera.far);
@@ -1954,7 +1955,14 @@ export class Game {
     const wantSprint = active && (k.has('ShiftLeft') || k.has('ShiftRight') || this.input.sprintToggle || Math.hypot(this.input.joy.x, this.input.joy.y) > 0.98);
     const sprinting = wantSprint && moving && mz > 0.3 && (this.mode === 'creative' || this.vitals.stamina > 1);
     const water = this.inWater();
-    if (water !== this.wasInWater && water) this.audio.play('splash');
+    if (water !== this.wasInWater && water) {
+      this.audio.play('splash');
+      // Splash: spray and a ripple ring at the surface, bigger when falling fast.
+      const hard = Math.min(1, Math.abs(this.body.vy) / 12);
+      const sy = Math.floor(this.body.y + 0.4) + 0.95;
+      this.particles.burst(Math.floor(this.body.x), Math.floor(sy), Math.floor(this.body.z), 0xbfe4ff, 6 + Math.round(hard * 14));
+      this.vfx.ring(this.body.x, sy, this.body.z, 0.8 + hard * 1.6, 0xd8f0ff, 0.6);
+    }
     this.wasInWater = water;
 
     let speed: number = this.flying ? PLAYER.flySpeed : sprinting ? PLAYER.sprintSpeed : PLAYER.walkSpeed;
@@ -2473,7 +2481,20 @@ export class Game {
       this.applyFog(this.weather.intensity);
     }
     const underwater = this.world.getBlock(Math.floor(this.camera.position.x), Math.floor(this.camera.position.y), Math.floor(this.camera.position.z)) === Block.Water;
-    if (underwater !== this.hud.underwater) { this.hud.underwater = underwater; this.emit(); }
+    if (underwater !== this.hud.underwater) {
+      this.hud.underwater = underwater; this.emit();
+      if (!underwater) this.applyFog(this.weather?.intensity ?? 0);
+      // The sky dome, stars and clouds ignore fog; hide them under water so the surface reads as murky water.
+      this.sky.dome.visible = this.sky.clouds.visible = !underwater;
+    }
+    if (underwater) {
+      // Under water: short, deep blue-green fog that darkens with depth and at night.
+      const fog = this.scene.fog as THREE.Fog;
+      const depthDark = THREE.MathUtils.clamp(1 - (this.world.surfaceY(Math.floor(this.camera.position.x), Math.floor(this.camera.position.z)) - this.camera.position.y) / 40, 0.35, 1);
+      fog.color.setRGB(0.05, 0.24, 0.34).multiplyScalar((0.25 + 0.75 * this.sky.daylight) * depthDark);
+      fog.near = 0.5; fog.far = 26;
+      (this.scene.background as THREE.Color).copy(fog.color);
+    }
   }
 
   private updateCamera(dt: number) {

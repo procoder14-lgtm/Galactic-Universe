@@ -142,6 +142,11 @@ export class Sky {
       uZenith: { value: this.zenithDay.clone() }, uHorizon: { value: this.horizonDay.clone() },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color(0xfff2d0) }, uSunVis: { value: 1 },
       uFx: { value: 0 }, uNight: { value: 0 }, uLow: { value: 0 },
+      // Sky bodies (shader pack): a giant planet (optionally ringed), a small second moon and a nebula band.
+      uBody: { value: 0 }, uBodyDir: { value: new THREE.Vector3(0.6, 0.45, -0.66).normalize() }, uBodyCol: { value: new THREE.Color(0xd8a070) },
+      uBodyCol2: { value: new THREE.Color(0x8a5a3a) }, uBodySize: { value: 0.09 }, uRing: { value: 1 },
+      uMoon2Dir: { value: new THREE.Vector3(-0.5, 0.6, 0.62).normalize() }, uNebAxis: { value: new THREE.Vector3(0.3, 0.2, 0.93).normalize() },
+      uNebA: { value: new THREE.Color(0x6a2a8a) }, uNebB: { value: new THREE.Color(0x1a5a8a) },
     };
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(800, 24, 12),
@@ -151,7 +156,49 @@ export class Sky {
         fragmentShader: `
           uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform float uSunVis;
           uniform float uFx; uniform float uNight; uniform float uLow;
+          uniform float uBody; uniform vec3 uBodyDir; uniform vec3 uBodyCol; uniform vec3 uBodyCol2; uniform float uBodySize; uniform float uRing;
+          uniform vec3 uMoon2Dir; uniform vec3 uNebAxis; uniform vec3 uNebA; uniform vec3 uNebB;
           varying vec3 vDir;
+          float sh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+          float sn(vec3 p) {
+            vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(mix(sh(i), sh(i + vec3(1,0,0)), f.x), mix(sh(i + vec3(0,1,0)), sh(i + vec3(1,1,0)), f.x), f.y),
+                       mix(mix(sh(i + vec3(0,0,1)), sh(i + vec3(1,0,1)), f.x), mix(sh(i + vec3(0,1,1)), sh(i + vec3(1,1,1)), f.x), f.y), f.z);
+          }
+          // Tangent-plane coordinates of direction d around a body at direction c, in units of its angular radius.
+          vec2 local(vec3 d, vec3 c, float r) {
+            vec3 t = normalize(cross(c, vec3(0.0, 1.0, 0.0)));
+            vec3 b = cross(t, c);
+            vec3 q = d / max(dot(d, c), 1e-3) - c;
+            return vec2(dot(q, t), dot(q, b)) / r;
+          }
+          // Returns colour (rgb) and coverage (a) of a lit sphere with optional bands and a tilted ring.
+          vec4 body(vec3 d, vec3 c, float r, vec3 c1, vec3 c2, float ring, vec3 sunD, float bands) {
+            if (dot(d, c) < 0.5) return vec4(0.0);
+            vec2 uv = local(d, c, r);
+            float r2 = dot(uv, uv);
+            vec3 tt = normalize(cross(c, vec3(0.0, 1.0, 0.0))), bb = cross(tt, c);
+            vec3 sl = normalize(vec3(dot(sunD, tt), dot(sunD, bb), dot(sunD, c) * -1.0 + 0.35));
+            vec4 res = vec4(0.0);
+            // Ring behind the planet first (top half), then the planet, then the front of the ring.
+            vec2 ru = vec2(uv.x * 0.94 + uv.y * 0.34, (uv.y * 0.94 - uv.x * 0.34) / 0.28);
+            float rr = length(ru);
+            float ringA = ring * smoothstep(1.35, 1.45, rr) * smoothstep(2.35, 2.2, rr) * (0.55 + 0.45 * sin(rr * 26.0)) * (1.0 - smoothstep(1.86, 1.9, rr) * smoothstep(1.98, 1.94, rr));
+            vec3 ringC = mix(c1, vec3(0.95, 0.9, 0.8), 0.5);
+            if (ringA > 0.0 && ru.y > 0.0) res = vec4(ringC, ringA * 0.8);
+            if (r2 < 1.0) {
+              vec3 n = vec3(uv, sqrt(1.0 - r2));
+              float lit = clamp(dot(n, sl) * 0.9 + 0.15, 0.04, 1.0);
+              float bnd = sin(uv.y * 9.0 + sn(vec3(uv * 3.0, 1.0)) * 2.5) * 0.5 + 0.5;
+              vec3 pc = mix(c1, c2, bands * bnd + (1.0 - bands) * sn(vec3(uv * 5.0, 3.0)) * 0.8);
+              pc *= lit;
+              pc += vec3(0.45, 0.6, 1.0) * pow(1.0 - n.z, 3.0) * 0.35 * lit; // thin atmosphere rim
+              float edge = smoothstep(1.0, 0.96, r2);
+              res = vec4(mix(res.rgb, pc, edge), max(res.a, edge));
+            }
+            if (ringA > 0.0 && ru.y <= 0.0) res = vec4(mix(res.rgb, ringC, ringA * 0.8), max(res.a, ringA * 0.8));
+            return res;
+          }
           void main(){
             vec3 d = normalize(vDir);
             float h = clamp(d.y, 0.0, 1.0);
@@ -173,6 +220,26 @@ export class Sky {
               float m = max(dot(d, md), 0.0);
               col += vec3(0.85, 0.9, 1.0) * (smoothstep(0.9993, 0.9996, m) * 1.4 + pow(m, 60.0) * 0.12) * uNight * step(0.0, md.y + 0.05);
               col += vec3(0.08, 0.12, 0.22) * band * uNight * 0.6;
+              if (uBody > 0.5 && d.y > -0.02) {
+                // Nebula band: soft clouds of colour along a great circle, only visible at night.
+                if (uNight > 0.05) {
+                  float k = dot(d, uNebAxis);
+                  float bandN = exp(-k * k * 18.0);
+                  if (bandN > 0.02) {
+                    vec3 p = d * 5.0;
+                    float n1 = sn(p) * 0.55 + sn(p * 2.3 + 7.0) * 0.3 + sn(p * 5.1 + 3.0) * 0.15;
+                    float n2 = sn(p * 1.7 + 11.0);
+                    col += mix(uNebA, uNebB, n2) * bandN * smoothstep(0.35, 0.8, n1) * uNight * 0.55;
+                  }
+                }
+                vec4 g = body(d, uBodyDir, uBodySize, uBodyCol, uBodyCol2, uRing, sd, 1.0);
+                // By day bodies add light like a pale daytime moon (the dark side vanishes into the blue);
+                // at night they cover the stars and nebula.
+                vec3 dayC = col + g.rgb * g.a * 0.75, nightC = mix(col, g.rgb, g.a);
+                col = mix(dayC, nightC, uNight);
+                vec4 m2 = body(d, uMoon2Dir, 0.022, vec3(0.78, 0.76, 0.72), vec3(0.45, 0.44, 0.42), 0.0, sd, 0.0);
+                col = mix(col + m2.rgb * m2.a * 0.6, mix(col, m2.rgb, m2.a), uNight);
+              }
             }
             gl_FragColor = vec4(col, 1.0);
             #include <tonemapping_fragment>
@@ -182,17 +249,24 @@ export class Sky {
     this.dome.renderOrder = -10;
     this.dome.frustumCulled = false;
     this.dome.userData.noAO = true; // far backdrop: no ambient occlusion
-    const n = withStars ? 700 : 0;
+    const n = withStars ? 1400 : 0;
     const p = new Float32Array(n * 3);
+    const sc = new Float32Array(n * 3);
+    const tints = [[1, 1, 1], [0.75, 0.85, 1], [1, 0.9, 0.7], [1, 0.75, 0.6], [0.85, 0.9, 1]];
     for (let i = 0; i < n; i++) {
       const v = new THREE.Vector3().randomDirection();
       v.y = Math.abs(v.y);
       v.multiplyScalar(400);
       p.set([v.x, v.y, v.z], i * 3);
+      // Most stars are faint; a few are bright. Colour from a small palette of star temperatures.
+      const b = 0.35 + 0.65 * Math.pow(Math.random(), 3);
+      const t = tints[(Math.random() * tints.length) | 0];
+      sc.set([t[0] * b, t[1] * b, t[2] * b], i * 3);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, fog: false, depthWrite: false }));
+    g.setAttribute('color', new THREE.BufferAttribute(sc, 3));
+    this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, size: 1.7, sizeAttenuation: false, transparent: true, fog: false, depthWrite: false }));
     this.stars.frustumCulled = false;
     this.stars.renderOrder = -9;
     this.clouds = new THREE.Group();
@@ -288,6 +362,32 @@ export class Sky {
       this.cloudList = this.cloudList.filter((c) => !c.extra);
       this.rebuildCloudMesh();
     }
+  }
+
+  /**
+   * Per-planet sky bodies: each world has its own neighbour in the sky (all original designs).
+   * Only drawn with the shader pack's sky effect.
+   */
+  setBodies(planet: string) {
+    const u = this.uniforms;
+    const B: Record<string, [number, number, number, number, number, number, number, number]> = {
+      // body colour 1, colour 2, angular size, ring, nebula A, nebula B, body dir azimuth (rad), elevation (rad)
+      verdania: [0xd8a070, 0x8a5a3a, 0.09, 1, 0x6a2a8a, 0x1a5a8a, 0.9, 0.42],
+      rubra: [0x8ab0d8, 0x3a5a8a, 0.13, 0, 0x8a2a3a, 0x8a5a1a, -1.8, 0.35],
+      glacius: [0xe0c890, 0xa07040, 0.16, 1, 0x2a6a8a, 0x5a2a8a, 2.6, 0.3],
+      umbra: [0x7ad0a0, 0x2a6a5a, 0.07, 1, 0x3a8a5a, 0x6a1a6a, -0.4, 0.55],
+    };
+    const b = B[planet];
+    u.uBody.value = b && !this.space ? 1 : 0;
+    if (!b) return;
+    (u.uBodyCol.value as THREE.Color).setHex(b[0]);
+    (u.uBodyCol2.value as THREE.Color).setHex(b[1]);
+    u.uBodySize.value = b[2];
+    u.uRing.value = b[3];
+    (u.uNebA.value as THREE.Color).setHex(b[4]);
+    (u.uNebB.value as THREE.Color).setHex(b[5]);
+    (u.uBodyDir.value as THREE.Vector3).set(Math.cos(b[7]) * Math.sin(b[6]), Math.sin(b[7]), -Math.cos(b[7]) * Math.cos(b[6])).normalize();
+    (u.uMoon2Dir.value as THREE.Vector3).set(-Math.sin(b[6] + 2.2) * 0.8, 0.55, Math.cos(b[6] + 2.2) * 0.8).normalize();
   }
 
   /** Daylight 0..1 */

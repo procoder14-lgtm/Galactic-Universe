@@ -140,7 +140,7 @@ export function applyVoxelMaterial(
         bool water = ${isLayer('lyr', TEX.water)};
         bool lava = ${isLayer('lyr', TEX.lava)};
         bool leafy = ${isLayer('lyr', TEX.leaves, TEX.tall_grass, TEX.red_flower, TEX.blue_flower, TEX.wheat, TEX.wheat_sprout, TEX.alien_cap)};
-        if (water) tuv2 += vec2(uTime * 0.035, uTime * 0.05);
+        if (water) tuv2 += abs(vWN.y) < 0.5 ? vec2(0.0, uTime * 1.1) : vec2(uTime * 0.035, uTime * 0.05); // sides fall like a waterfall
         if (lava) tuv2 += vec2(uTime * 0.012, -uTime * 0.02);
         vec3 nW = normalize(vWN);
         vec2 gdx = dFdx(tuv2), gdy = dFdy(tuv2);
@@ -179,6 +179,23 @@ export function applyVoxelMaterial(
           // Wave normal from a few travelling sine waves (more on Ultra), then Fresnel sky reflection + sun glint.
           vec3 wn = nW;
           if (nW.y > 0.5) wn = waterNormal(vWorld.xz, uTime);
+          if (abs(nW.y) < 0.5) {
+            // Waterfall faces: bright foam streaks rushing down.
+            float along = dot(vWorld.xz, abs(nW.x) > 0.5 ? vec2(0.0, 1.0) : vec2(1.0, 0.0));
+            float foam = vnoise(vec2(along * 7.0, vWorld.y * 0.35 + uTime * 2.2)) * 0.7 + vnoise(vec2(along * 13.0, vWorld.y * 0.6 + uTime * 3.1)) * 0.3;
+            texel.rgb = mix(texel.rgb * 1.08, vec3(0.9, 0.96, 1.0), smoothstep(0.45, 0.75, foam) * 0.75);
+            texel.a = max(texel.a, 0.8);
+          }
+          ${lit ? `if (uRain > 0.01 && nW.y > 0.5) {
+            // Rain: expanding ripple rings, one per small cell with a random phase.
+            vec2 rc = vWorld.xz * 1.2;
+            vec2 ci = floor(rc);
+            float ph = fract(uTime * 0.9 + hash12(ci));
+            float rr = length(fract(rc) - 0.5 - (vec2(hash12(ci + 1.7), hash12(ci + 4.1)) - 0.5) * 0.4);
+            float ring = smoothstep(0.07, 0.0, abs(rr - ph * 0.45)) * (1.0 - ph) * uRain;
+            texel.rgb += ring * 0.8;
+            wn = normalize(wn + vec3(ring * 0.4, 0.0, ring * 0.4));
+          }` : ''}
           vec3 R = reflect(V, wn);
           float fres = 0.02 + 0.98 * pow(1.0 - max(dot(-V, wn), 0.0), 5.0);
           waterF = mix(0.25, 0.92, fres);

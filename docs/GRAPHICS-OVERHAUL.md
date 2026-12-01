@@ -64,3 +64,17 @@ limited to Cinematic.
 - New individual switches: "Ambient occlusion (GTAO)" and "Film lens". When frames drop, the governor switches AO off first.
 - `atLeast(level, min)` helper; unit tests cover Cinematic features and confirm it is never recommended automatically.
 - Screenshots: `cine-ultra.png` vs `cine-cinematic.png`. No shader errors.
+
+### Phase 3: water and sky ✅
+- **Sky bodies** (with the Lite "sky" effect, drawn analytically in the dome shader with no textures). Each planet
+  has a big neighbour with its own colours and size, and some have rings: Verdania a ringed amber giant, Rubra a blue
+  world, Glacius a large ringed gold giant, Umbra a small ringed teal planet. Each also has a small cratered second
+  moon. By day the giant adds light like a pale daytime moon; at night it covers the stars. A **nebula band** (3-octave
+  value noise along a great circle, with per-planet colours) shows only at night and is skipped where it's empty.
+  The **starfield** grows from 700 to 1,400 stars, with star-temperature colours and a faint-to-bright distribution.
+- **Waterfalls:** vertical water faces scroll downward quickly and get rushing foam streaks.
+- **Rain on water:** expanding ripple rings, one per cell with a random phase, that also bend the reflection normal.
+  They cost nothing in dry weather because the branch depends only on a uniform.
+- **Under water:** short blue-green fog that darkens with depth and at night; sky dome and clouds hidden.
+- **Entry splash:** spray particles plus a ripple ring, scaled with fall speed, alongside the existing splash sound.
+- Screenshots: `sky-day.png`, `sky-night.png`, `water-rain.png`, `water-fall.png`, `water-under.png`. No console errors.
