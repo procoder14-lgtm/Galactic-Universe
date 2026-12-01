@@ -5,7 +5,7 @@ import type { World } from './world.js';
 import { findPath, type PathNode } from './pathfinding.js';
 import { regionStructure, type StructureSite } from './worldgen-structures.js';
 import {
-  CREATURE_KINDS, CREATURE_SPEC, SPAWN_TABLE, TAME_FOOD, planetVariant,
+  AQUATIC_KINDS, AQUATIC_TABLE, CREATURE_KINDS, CREATURE_SPEC, SPAWN_TABLE, TAME_FOOD, planetVariant,
   type CreatureKind, type Temper,
 } from './creature-specs.js';
 
@@ -26,6 +26,8 @@ export type AiState =
   | 'sleep' | 'eat' | 'investigate' | 'patrol' | 'aim' | 'dodge' | 'return';
 
 export interface CreatureState {
+  /** Fish only: seconds spent out of water (they flop and weaken). */
+  strandT?: number;
   id: number;
   kind: CreatureKind;
   body: Body;
@@ -121,6 +123,7 @@ export class CreatureSim {
   private nextId = 1;
   private nextProj = 1;
   private spawnT = 0;
+  private fishT = 1;
   private siteT = 0;
   private clock = 0;
   private pathBudget = 0;
@@ -231,6 +234,7 @@ export class CreatureSim {
         case 'heavy': this.updateHeavy(c, p, dist, dt, attacks); break;
         case 'guard': this.updateGuard(c, alive, dt, attacks); break;
         case 'flyer': this.updateFlyer(c, p, dist, dt); break;
+        case 'swimmer': this.updateSwimmer(c, p, dist, dt, attacks); break;
         case 'herd': case 'critter': this.updatePassive(c, p, dist, dt, isNight); break;
         default: this.updateHunter(c, p, dist, dt, isNight, attacks);
       }
@@ -399,6 +403,83 @@ export class CreatureSim {
       c.ai = 'wander';
     }
     this.fly(c, -Math.sin(c.yaw) * speed, -Math.cos(c.yaw) * speed, wantY, dt);
+  }
+
+  private isWater(x: number, y: number, z: number) {
+    return this.world.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)) === Block.Water;
+  }
+
+  /**
+   * Fish: swim in 3D inside water, school with their own kind (boids), dart away from players and from
+   * anything that hurts them, and turn back before leaving the water. Predators bite players who swim
+   * nearby. A fish stranded on land (water mined away) flops about and weakens.
+   */
+  private updateSwimmer(c: CreatureState, p: SimPlayer, dist: number, dt: number, attacks: Attack[]) {
+    const spec = CREATURE_SPEC[c.kind];
+    const midY = c.body.y + spec.h * 0.5;
+    const solid = (x: number, y: number, z: number) => this.world.solidAt(x, y, z);
+    if (!this.isWater(c.body.x, midY, c.body.z)) {
+      c.body.vx *= 0.5; c.body.vz *= 0.5;
+      c.body.vy -= 20 * dt;
+      if (c.body.onGround && this.rng() < dt * 2.5) { c.body.vy = 4; c.yaw += (this.rng() - 0.5) * 3; }
+      moveBody(c.body, dt, solid, { width: spec.w, height: spec.h });
+      c.strandT = (c.strandT ?? 0) + dt;
+      if (c.strandT > 1.5) { c.strandT = 0; c.health -= 1; c.hurtT = 0.3; }
+      c.ai = 'flee'; c.lastSpeed = 0;
+      return;
+    }
+    c.strandT = 0;
+    let speed = spec.speed * 0.55;
+    let hx = -Math.sin(c.yaw), hz = -Math.cos(c.yaw), hy = Math.sin(this.clock * 0.6 + c.id) * 0.25;
+    const playerSwimming = this.isWater(p.x, p.y + 1, p.z);
+    if (spec.hostile && playerSwimming && dist < spec.sight) { // fish sense swimmers by vibration, no line of sight needed
+      // Predator: go for the swimmer.
+      c.ai = 'chase';
+      hx = p.x - c.body.x; hz = p.z - c.body.z; hy = (p.y + 1 - midY) * 0.6;
+      speed = spec.speed;
+      if (dist < 1.4 && c.attackCd <= 0) {
+        attacks.push({ playerId: p.id, creatureId: c.id, damage: spec.damage });
+        c.attackCd = 1.3; c.attackT = 0.35;
+      }
+    } else if (c.hurtT > 0 || (!spec.hostile && dist < 5)) {
+      // Dart away, the whole school with it.
+      c.ai = 'flee';
+      hx = c.body.x - p.x; hz = c.body.z - p.z; hy = 0.2;
+      speed = spec.speed * 1.9;
+      for (const o of this.list) if (o.kind === c.kind && o !== c && Math.abs(o.body.x - c.body.x) + Math.abs(o.body.z - c.body.z) < 5 && o.ai !== 'flee') { o.ai = 'flee'; o.timer = 1.2; }
+    } else {
+      if (c.ai === 'flee' && c.timer > 0) { c.timer -= dt; hx = c.body.x - p.x; hz = c.body.z - p.z; speed = spec.speed * 1.5; } else c.ai = 'wander';
+      // Schooling: align with, move toward and keep a little apart from nearby fish of the same kind.
+      let ax = 0, az = 0, cx = 0, cy = 0, cz = 0, sx = 0, sz = 0, n = 0;
+      for (const o of this.list) {
+        if (o === c || o.kind !== c.kind) continue;
+        const dx = o.body.x - c.body.x, dz = o.body.z - c.body.z, d = Math.hypot(dx, dz);
+        if (d > 7) continue;
+        n++; ax += -Math.sin(o.yaw); az += -Math.cos(o.yaw); cx += dx; cy += o.body.y - c.body.y; cz += dz;
+        if (d < 1) { sx -= dx / (d || 1); sz -= dz / (d || 1); }
+      }
+      if (n) { hx += ax / n * 0.7 + cx / n * 0.15 + sx * 0.8; hz += az / n * 0.7 + cz / n * 0.15 + sz * 0.8; hy += cy / n * 0.2; }
+      if (c.temper === 'curious' && dist < 9 && dist > 3) { hx += (p.x - c.body.x) * 0.05; hz += (p.z - c.body.z) * 0.05; }
+      if (c.timer <= 0) { c.timer = 2 + this.rng() * 3; hx += (this.rng() - 0.5) * 1.5; hz += (this.rng() - 0.5) * 1.5; }
+      c.timer -= dt;
+    }
+    // Stay in the water: turn away if the way ahead is not water; stay below the surface and above the bed.
+    const look = 1.1;
+    let want = Math.atan2(-hx, -hz);
+    if (!this.isWater(c.body.x - Math.sin(want) * look, midY, c.body.z - Math.cos(want) * look)) {
+      for (const off of [0.9, -0.9, 1.8, -1.8, Math.PI]) {
+        if (this.isWater(c.body.x - Math.sin(want + off) * look, midY, c.body.z - Math.cos(want + off) * look)) { want += off; break; }
+      }
+    }
+    if (!this.isWater(c.body.x, midY + 0.6, c.body.z)) hy = Math.min(hy, -0.4);
+    if (solid(c.body.x, c.body.y - 0.4, c.body.z)) hy = Math.max(hy, 0.4);
+    let dy = want - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    c.yaw += dy * Math.min(1, dt * (c.ai === 'flee' ? 8 : 3));
+    c.body.vx = -Math.sin(c.yaw) * speed;
+    c.body.vz = -Math.cos(c.yaw) * speed;
+    c.body.vy = Math.max(-1.5, Math.min(1.5, hy * 2));
+    c.lastSpeed = speed;
+    moveBody(c.body, dt, solid, { width: spec.w, height: spec.h });
   }
 
   /** Melee hunters, the charger and the boss: territory, investigation, pack hunting, flanking, retreat. */
@@ -985,6 +1066,24 @@ export class CreatureSim {
         }
       }
     }
+    // Fish: schools spawn in open water (at least 3 deep) near players, separately from land creatures.
+    this.fishT -= dt;
+    const fishTable = AQUATIC_TABLE[this.planet]?.[isNight ? 'night' : 'day'];
+    if (this.fishT <= 0 && fishTable) {
+      this.fishT = 3;
+      const fish = this.list.filter((c) => AQUATIC_KINDS.has(c.kind) && !c.owner).length;
+      if (fish < 14) {
+        const options = fishTable.filter(([k]) => !(peaceful && CREATURE_SPEC[k].hostile));
+        const total = options.reduce((a, [, w]) => a + w, 0);
+        let r = this.rng() * total;
+        let kind: CreatureKind | null = null;
+        for (const [k, w] of options) { if (r < w) { kind = k; break; } r -= w; }
+        if (kind) {
+          const g = CREATURE_SPEC[kind].group ?? [1, 1];
+          this.trySpawnFish(kind, alive[Math.floor(this.rng() * alive.length)], Math.min(14 - fish, g[0] + Math.floor(this.rng() * (g[1] - g[0] + 1))));
+        }
+      }
+    }
     // Guards at structures near players: security droids in villages, combat droids at crashed ships,
     // a heavy battle droid in pyramids, scuttlers in dungeons.
     if (this.siteT <= 0) {
@@ -1028,6 +1127,22 @@ export class CreatureSim {
       if (y < 0 || (!flying && (this.world.getBlock(x, y - 1, z) === Block.Water || this.world.getBlock(x, y - 1, z) === Block.Lava))) continue;
       const c = this.spawnAt(kind, x + 0.5, y + (flying ? 6 : 0.05), z + 0.5);
       c.home = { x: c.body.x, y: c.body.y, z: c.body.z };
+    }
+  }
+
+  private trySpawnFish(kind: CreatureKind, near: { x: number; z: number }, n: number) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const a = this.rng() * TAU, r = 8 + this.rng() * 18;
+      const x0 = Math.floor(near.x + Math.cos(a) * r), z0 = Math.floor(near.z + Math.sin(a) * r);
+      const top = this.world.surfaceY(x0, z0);
+      if (top < 4 || !this.isWater(x0, top - 1, z0) || !this.isWater(x0, top - 3, z0)) continue;
+      for (let k = 0; k < n; k++) {
+        const x = x0 + (this.rng() - 0.5) * 3, z = z0 + (this.rng() - 0.5) * 3, y = top - 2.2 - this.rng();
+        if (!this.isWater(x, y + 0.2, z)) continue;
+        const c = this.spawnAt(kind, x, y, z);
+        c.home = { x, y, z };
+      }
+      return;
     }
   }
 

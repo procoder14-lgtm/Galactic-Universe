@@ -62,7 +62,7 @@ export interface RoomSnapshot {
 export interface Identity { accountId: string; name: string; record: PlayerRecord | null; profile?: Profile | null }
 
 /** Credits per kill in multiplayer (operations pay more). */
-export const KILL_CREDITS: Record<string, number> = { grazer: 1, scuttler: 4, stalker: 8, drone: 6, brute: 15, warden: 120, vulpin: 1, glider: 1, trooper: 7, juggernaut: 30, sentinel: 0 };
+export const KILL_CREDITS: Record<string, number> = { grazer: 1, scuttler: 4, stalker: 8, drone: 6, brute: 15, warden: 120, vulpin: 1, glider: 1, trooper: 7, juggernaut: 30, sentinel: 0, minnow: 1, glowfin: 2, snapper: 4, hopper: 1, shellback: 2 };
 
 const STARTER_KIT: [string, number][] = [['stone_pick', 1], ['planks', 32], ['glass', 16], ['lamp', 8], ['bread', 4]];
 const MAX_EDITS_PER_SEC = 12;

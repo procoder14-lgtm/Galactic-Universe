@@ -126,6 +126,7 @@ const tmpV = new THREE.Vector3();
 const CREATURE_LABEL: Partial<Record<CreatureKind, string>> = {
   grazer: 'Grazer', vulpin: 'Vulpin', rollo: 'Rollo scout droid', tinker: 'Tinker repair droid', sentry: 'Sentry security droid', scuttler: 'Scuttler',
   medic: 'Mender medical droid', porter: 'Porter worker droid', sentinel: 'Village sentinel', glider: 'Glider', trooper: 'Combat droid', juggernaut: 'Juggernaut',
+  minnow: 'Minnow', glowfin: 'Glowfin', snapper: 'Snapper', hopper: 'Hopper', shellback: 'Shellback',
 };
 const DROIDS = new Set<CreatureKind>(['rollo', 'tinker', 'sentry', 'medic', 'porter']);
 const tmpV2 = new THREE.Vector3();

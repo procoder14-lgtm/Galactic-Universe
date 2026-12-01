@@ -27,7 +27,7 @@ interface Entry {
 
 interface Dying { e: Entry; t: number; machine: boolean }
 
-const GAIT: Record<Archetype, number> = { quad: 3.2, hexapod: 4, biped: 2.7, golem: 2.1, hover: 0, roller: 0, treads: 2, manta: 0 };
+const GAIT: Record<Archetype, number> = { quad: 3.2, hexapod: 4, biped: 2.7, golem: 2.1, hover: 0, roller: 0, treads: 2, manta: 0, fish: 0, hopper: 2.4 };
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**

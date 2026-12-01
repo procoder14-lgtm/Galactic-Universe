@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.0 — Fish and new animals
+- **Fish** (new "swimmer" brain): **minnows** school in lakes and seas (4 colours incl. a rare golden one) and dart
+  away together when you swim close; **glowfin** glow in the shallows at night; **snappers** are toothy predators
+  that bite players who swim near them (not players on the shore). Fish stay in the water, and one stranded on land
+  (water mined away) flops and weakens. They spawn in open water at least 3 deep on Verdania and Thalassa.
+- **Hopper** (long-eared, bounding, very shy) and **Shellback** (slow mossy-shelled grazer, rare teal variant).
+- **Raw Fish** and **Grilled Fish** (2× raw fish + coal at a Fabricator).
+- New kinds are appended to the network order, so multiplayer and old saves are unaffected.
+
 ## 0.11.0 — 2026-12-01 — Graphics overhaul
 Full details, measurements and screenshots list: `docs/GRAPHICS-OVERHAUL.md`.
 - **Cinematic shader level** (above Ultra, never auto-selected): GTAO ambient occlusion, film lens (vignette, grain,

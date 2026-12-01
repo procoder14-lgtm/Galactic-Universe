@@ -212,6 +212,15 @@ function steak(c: Canvas16, cooked: boolean) {
   c.outline();
 }
 
+function fish(c: Canvas16, cooked: boolean) {
+  const base = cooked ? 0xd89a50 : 0x8ab8d8, dark = cooked ? 0x9a5a20 : 0x4a7aa8, belly = cooked ? 0xf0c890 : 0xe8f4ff;
+  c.disc(7, 8, 5.5, 3.2, (_x, _y, u, v) => (v > 0.35 ? belly : (cooked && Math.abs(u * 3 % 1) < 0.2) ? dark : v < -0.5 ? dark : base));
+  for (let i = 0; i < 4; i++) { c.set(12 + Math.min(i, 2), 8 - i, dark); c.set(12 + Math.min(i, 2), 8 + i, dark); c.set(12, 8 - i + 1, base); c.set(12, 8 + i - 1, base); }
+  c.set(4, 7, 0x101018); c.set(3, 9, dark);
+  if (cooked) for (const x of [6, 8, 10]) c.set(x, 6, 0x6a3a10);
+  c.outline();
+}
+
 function bread(c: Canvas16) {
   c.disc(8, 9, 6.8, 4, (_x, _y, _u, v) => (v < -0.3 ? 0xe8b060 : v > 0.5 ? 0x9a6020 : 0xc88a40));
   for (const x of [5, 8, 11]) { c.set(x, 7, 0xffe0a0); c.set(x + 1, 8, 0xffe0a0); }
@@ -354,6 +363,8 @@ function draw(item: string): Canvas16 {
     case 'apple': apple(c); break;
     case 'raw_meat': steak(c, false); break;
     case 'cooked_meat': steak(c, true); break;
+    case 'raw_fish': fish(c, false); break;
+    case 'cooked_fish': fish(c, true); break;
     case 'bread': bread(c); break;
     case 'ration': ration(c); break;
     case 'wheat': wheat(c); break;

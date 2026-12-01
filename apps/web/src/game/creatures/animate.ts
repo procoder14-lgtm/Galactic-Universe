@@ -181,6 +181,28 @@ export function animate(r: Rig, arch: Archetype, s: AnimState) {
       for (const n of ['treadL', 'treadR']) pose(r, n, 0, 0, 0, 0, Math.sin(ph * 4 + (n === 'treadL' ? 0 : 1)) * 0.006 * walk, 0);
       break;
     }
+    case 'fish': {
+      // Tail sweeps faster with speed; the body counter-sways; pectoral fins scull; quick roll when hurt.
+      const sw = Math.sin(t * (4 + s.speed * 3.5)) * (0.25 + clamp(s.speed / 4, 0, 1) * 0.35);
+      pose(r, 'body', clamp(-s.turn * 0.05, -0.3, 0.3), -sw * 0.25, clamp(-s.turn * 0.3, -0.5, 0.5) + hurtRoll * 3, 0, Math.sin(t * 1.7) * 0.02, 0);
+      pose(r, 'tail', 0, sw, 0);
+      pose(r, 'finL', 0, 0, Math.sin(t * 6) * 0.4);
+      pose(r, 'finR', 0, 0, -Math.sin(t * 6) * 0.4);
+      if (st > 0) pose(r, 'body', -0.3 * st, -sw * 0.25, 0, 0, 0, -0.15 * st); // lunge bite
+      break;
+    }
+    case 'hopper': {
+      // Bounding gait: the body arcs up each stride, back legs kick, ears flop; ears perk when alert.
+      const hop = walk > 0.05 ? Math.abs(Math.sin(ph * 2.2)) : 0;
+      const alert = has(F.FLEE) || has(F.ENGAGED);
+      pose(r, 'body', -hop * 0.35 * walk, 0, hurtRoll, 0, hop * 0.28 * Math.max(walk, run), 0);
+      pose(r, 'legBL', hop * 1.1, 0, 0); pose(r, 'legBR', hop * 1.1, 0, 0);
+      pose(r, 'legFL', -hop * 0.7, 0, 0); pose(r, 'legFR', -hop * 0.7, 0, 0);
+      pose(r, 'head', s.lookPitch * 0.5 + (has(F.EAT) ? 0.5 + Math.sin(t * 9) * 0.05 : 0), s.lookYaw * 0.7, 0);
+      const earSwing = alert ? -0.15 : 0.35 + hop * 0.4 + Math.sin(t * 1.3) * 0.05;
+      pose(r, 'earL', earSwing, 0, -0.1); pose(r, 'earR', earSwing, 0, 0.1);
+      break;
+    }
     case 'manta': {
       const flap = Math.sin(t * (has(F.FLEE) ? 9 : 3.2)) * (has(F.FLEE) ? 0.7 : 0.35 + 0.15 * walk);
       pose(r, 'body', clamp(-s.speed * 0.03, -0.2, 0.2), 0, clamp(-s.turn * 0.4, -0.6, 0.6) + hurtRoll, 0, Math.sin(t * 1.3) * 0.08, 0);

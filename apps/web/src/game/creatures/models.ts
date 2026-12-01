@@ -6,7 +6,7 @@ import { box, glowBox, mirror, shadeHex as sh, type BoxDef, type ModelDef } from
  * fur/plating layers, glowing eyes and energy parts). Forward is −Z; the origin is between the feet.
  * Each model names its parts so the animator can move them (see animate.ts).
  */
-export type Archetype = 'quad' | 'hexapod' | 'biped' | 'hover' | 'roller' | 'treads' | 'manta' | 'golem';
+export type Archetype = 'quad' | 'hexapod' | 'biped' | 'hover' | 'roller' | 'treads' | 'manta' | 'golem' | 'fish' | 'hopper';
 export interface Model extends ModelDef { arch: Archetype }
 
 const P = (name: string, pivot: [number, number, number], boxes: BoxDef[], parent?: string) => ({ name, pivot, boxes, parent });
@@ -328,6 +328,110 @@ function glider(v: number): Model {
   };
 }
 
+// ───────── Fish: minnow (schooling), glowfin (bioluminescent), snapper (predator) ─────────
+const MINNOW_PAL = [
+  { back: 0x4a8ac8, side: 0xa8d8f0, belly: 0xf0f8ff, fin: 0x6ab0e0 },   // lake blue
+  { back: 0x2ab8a8, side: 0x8af0d8, belly: 0xe8fff8, fin: 0xffb050 },   // Thalassa reef
+  { back: 0xc87a30, side: 0xf0b060, belly: 0xfff0d0, fin: 0xff7a40 },   // amber
+  { back: 0xe8c040, side: 0xfff0a0, belly: 0xffffff, fin: 0xff60a0 },   // rare golden
+];
+const GLOWFIN_PAL = [{ body: 0x1a2a5a, glow: 0x5affe8 }, { body: 0x2a1a4a, glow: 0xff7af0 }, { body: 0x1a3a2a, glow: 0xd0ff5a }];
+function fishModel(kind: 'minnow' | 'glowfin' | 'snapper', v: number): Model {
+  if (kind === 'snapper') {
+    const body = v === 1 ? 0x6a5a3a : 0x3a4a5a, belly = v === 1 ? 0xd8c8a0 : 0xa8b8c8;
+    return {
+      arch: 'fish', machine: false,
+      parts: [
+        P('body', [0, 0.25, 0], [
+          box(0.42, 0.42, 0.8, 0, 0, 0, body), box(0.36, 0.14, 0.7, 0, -0.16, -0.02, belly), box(0.06, 0.2, 0.5, 0, 0.28, 0.02, sh(body, 0.75)), // dorsal ridge
+          box(0.4, 0.3, 0.26, 0, -0.02, -0.5, sh(body, 1.1)), box(0.36, 0.1, 0.24, 0, -0.18, -0.52, belly),                                    // head + jaw
+          ...mirror([box(0.04, 0.06, 0.04, 0.1, -0.12, -0.63, 0xfff8e0), box(0.04, 0.06, 0.04, 0.05, -0.12, -0.63, 0xfff8e0)]),               // teeth
+          ...mirror([glowBox(0.06, 0.06, 0.03, 0.18, 0.06, -0.55, 0xffd040, 1.4)]),                                                          // eyes
+        ]),
+        P('tail', [0, 0.25, 0.4], [box(0.12, 0.18, 0.2, 0, 0, 0.1, body), box(0.04, 0.4, 0.22, 0, 0, 0.28, sh(body, 0.85))], 'body'),
+        P('finL', [-0.22, 0.18, -0.1], [box(0.2, 0.04, 0.18, -0.1, 0, 0, sh(body, 0.85))], 'body'),
+        P('finR', [0.22, 0.18, -0.1], [box(0.2, 0.04, 0.18, 0.1, 0, 0, sh(body, 0.85))], 'body'),
+      ],
+    };
+  }
+  if (kind === 'glowfin') {
+    const c = GLOWFIN_PAL[v] ?? GLOWFIN_PAL[0];
+    return {
+      arch: 'fish', machine: false,
+      parts: [
+        P('body', [0, 0.18, 0], [
+          box(0.22, 0.3, 0.52, 0, 0, 0, c.body), glowBox(0.24, 0.05, 0.4, 0, -0.04, 0, c.glow, 1.6), // glowing lateral stripe
+          ...mirror([glowBox(0.03, 0.04, 0.04, 0.12, 0.06, -0.06, c.glow, 1.8), glowBox(0.03, 0.04, 0.04, 0.12, 0.06, 0.1, c.glow, 1.8)]),
+          box(0.04, 0.16, 0.3, 0, 0.2, 0.02, sh(c.body, 1.2)), glowBox(0.03, 0.14, 0.03, 0, 0.36, -0.12, c.glow, 2.0),         // lure
+          ...mirror([glowBox(0.05, 0.05, 0.03, 0.09, 0.06, -0.26, c.glow, 2.0)]),
+        ]),
+        P('tail', [0, 0.18, 0.26], [box(0.04, 0.3, 0.2, 0, 0, 0.1, c.body), glowBox(0.03, 0.06, 0.06, 0, 0.12, 0.2, c.glow, 1.6)], 'body'),
+        P('finL', [-0.11, 0.12, -0.05], [box(0.14, 0.03, 0.12, -0.07, 0, 0, sh(c.body, 1.3))], 'body'),
+        P('finR', [0.11, 0.12, -0.05], [box(0.14, 0.03, 0.12, 0.07, 0, 0, sh(c.body, 1.3))], 'body'),
+      ],
+    };
+  }
+  const c = MINNOW_PAL[v] ?? MINNOW_PAL[0];
+  return {
+    arch: 'fish', machine: false,
+    parts: [
+      P('body', [0, 0.15, 0], [
+        box(0.16, 0.22, 0.42, 0, 0, 0, c.side), box(0.17, 0.08, 0.38, 0, 0.08, 0.01, c.back), box(0.14, 0.06, 0.34, 0, -0.09, 0, c.belly),
+        box(0.12, 0.16, 0.08, 0, 0, -0.24, c.side), ...mirror([box(0.03, 0.04, 0.03, 0.07, 0.03, -0.22, 0x101018)]),
+        box(0.03, 0.1, 0.18, 0, 0.16, 0.02, c.fin),
+      ]),
+      P('tail', [0, 0.15, 0.21], [box(0.04, 0.08, 0.1, 0, 0, 0.05, c.side), box(0.03, 0.22, 0.12, 0, 0, 0.14, c.fin)], 'body'),
+      P('finL', [-0.08, 0.1, -0.05], [box(0.1, 0.02, 0.08, -0.05, 0, 0, c.fin)], 'body'),
+      P('finR', [0.08, 0.1, -0.05], [box(0.1, 0.02, 0.08, 0.05, 0, 0, c.fin)], 'body'),
+    ],
+  };
+}
+
+// ───────── Hopper: long-eared bounding critter ─────────
+const HOPPER_PAL = [{ fur: 0xb89a78, light: 0xf0e4d0, ear: 0xe8a8a0 }, { fur: 0xf0f4f8, light: 0xffffff, ear: 0xf0c8d0 }, { fur: 0x6a8ad8, light: 0xd0e0ff, ear: 0x9ae8ff }];
+function hopper(v: number): Model {
+  const c = HOPPER_PAL[v] ?? HOPPER_PAL[0];
+  return {
+    arch: 'hopper', machine: false,
+    parts: [
+      P('body', [0, 0.32, 0.02], [box(0.34, 0.3, 0.44, 0, 0, 0.02, c.fur), box(0.28, 0.16, 0.36, 0, -0.1, 0, c.light), box(0.16, 0.16, 0.12, 0, 0.04, 0.26, c.light)]),
+      P('head', [0, 0.5, -0.2], [
+        box(0.28, 0.26, 0.26, 0, 0.02, -0.06, c.fur), box(0.14, 0.1, 0.08, 0, -0.04, -0.2, c.light), box(0.05, 0.04, 0.02, 0, -0.01, -0.245, 0xd86a7a),
+        ...mirror([box(0.06, 0.07, 0.02, 0.09, 0.06, -0.19, 0x141418)]),
+      ], 'body'),
+      P('earL', [-0.07, 0.66, -0.24], [box(0.07, 0.3, 0.04, 0, 0.15, 0, c.fur), box(0.04, 0.24, 0.02, 0, 0.15, -0.025, c.ear)], 'head'),
+      P('earR', [0.07, 0.66, -0.24], [box(0.07, 0.3, 0.04, 0, 0.15, 0, c.fur), box(0.04, 0.24, 0.02, 0, 0.15, -0.025, c.ear)], 'head'),
+      P('legBL', [-0.12, 0.2, 0.14], [box(0.1, 0.2, 0.26, 0, -0.1, 0.02, c.fur)]),
+      P('legBR', [0.12, 0.2, 0.14], [box(0.1, 0.2, 0.26, 0, -0.1, 0.02, c.fur)]),
+      P('legFL', [-0.09, 0.18, -0.14], [box(0.07, 0.18, 0.07, 0, -0.09, 0, c.light)]),
+      P('legFR', [0.09, 0.18, -0.14], [box(0.07, 0.18, 0.07, 0, -0.09, 0, c.light)]),
+    ],
+  };
+}
+
+// ───────── Shellback: slow mossy-shelled grazer ─────────
+function shellback(v: number): Model {
+  const shell = v === 1 ? 0x2a8a8a : 0x5a6a3a, moss = v === 1 ? 0x5af0c8 : 0x7ab040, skin = v === 1 ? 0x8ab8b0 : 0x9a8a6a;
+  const leg = (x: number, z: number, n: string) => P(n, [x, 0.32, z], [box(0.24, 0.32, 0.24, 0, -0.16, 0, skin), box(0.28, 0.06, 0.28, 0, -0.3, 0, sh(skin, 0.7))]);
+  return {
+    arch: 'quad', machine: false,
+    parts: [
+      P('body', [0, 0.5, 0], [
+        box(1.0, 0.4, 1.1, 0, 0.06, 0, shell), box(0.8, 0.2, 0.9, 0, 0.32, 0, sh(shell, 1.1)), box(0.5, 0.12, 0.6, 0, 0.46, 0, sh(shell, 1.2)),
+        ...[[-0.25, -0.2], [0.2, 0.15], [0.05, -0.3], [-0.1, 0.3]].map(([x, z]) => box(0.18, 0.08, 0.18, x, 0.5, z, moss)),
+        box(0.96, 0.1, 1.06, 0, -0.16, 0, sh(skin, 0.9)),
+        ...(v === 1 ? [glowBox(0.1, 0.06, 0.1, 0.25, 0.42, -0.2, moss, 1.6), glowBox(0.1, 0.06, 0.1, -0.2, 0.42, 0.25, moss, 1.6)] : []),
+      ]),
+      P('head', [0, 0.5, -0.58], [
+        box(0.34, 0.28, 0.36, 0, 0, -0.14, skin), box(0.3, 0.08, 0.2, 0, -0.12, -0.24, sh(skin, 0.85)),
+        ...mirror([box(0.06, 0.06, 0.03, 0.12, 0.06, -0.3, 0x141418)]),
+      ], 'body'),
+      P('tail', [0, 0.4, 0.58], [box(0.12, 0.1, 0.18, 0, 0, 0.08, skin)]),
+      leg(-0.36, -0.36, 'legFL'), leg(0.36, -0.36, 'legFR'), leg(-0.36, 0.36, 'legBL'), leg(0.36, 0.36, 'legBR'),
+    ],
+  };
+}
+
 // ───────── Mender: hovering medical droid ─────────
 function medic(): Model {
   const white = 0xf0f4f8, red = 0xe84a5a, grey = 0xa8b0bc;
@@ -382,5 +486,8 @@ export function buildModel(kind: CreatureKind, variant: number): Model {
     case 'glider': return glider(variant);
     case 'medic': return medic();
     case 'porter': return porter();
+    case 'minnow': case 'glowfin': case 'snapper': return fishModel(kind, variant);
+    case 'hopper': return hopper(variant);
+    case 'shellback': return shellback(variant);
   }
 }

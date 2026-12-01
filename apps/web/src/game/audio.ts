@@ -116,6 +116,23 @@ export class AudioFx {
       return;
     }
     switch (kind) {
+      case 'minnow': case 'glowfin': case 'snapper':
+        // Fish: soft bubbles and splashes; the predator snaps.
+        if (ev === 'attack') { N(0.06, 1800, 2, 0.14); T(0.05, 500, 250, 0.08, 'square'); }
+        else if (ev === 'hurt' || ev === 'death') { N(0.2, 900, 1.5, 0.1); for (let i = 0; i < 3; i++) T(0.05, 600 + i * 220, 900 + i * 260, 0.04, 'sine', i * 60); }
+        else if (ev === 'idle' && Math.random() < 0.4) for (let i = 0; i < 2; i++) T(0.04, 500 + i * 300, 800 + i * 300, 0.03, 'sine', i * 90);
+        return;
+      case 'hopper':
+        if (ev === 'idle' || ev === 'alert') T(0.06, 1700, 2300, 0.05, 'triangle');
+        else if (ev === 'hurt' || ev === 'death') T(0.25, 1900, 900, 0.08, 'triangle');
+        else if (ev === 'step') N(0.04, 500, 1, 0.05, 'lowpass');
+        return;
+      case 'shellback':
+        if (ev === 'idle') { T(0.9, 90, 70, 0.1, 'sawtooth'); N(0.4, 250, 1, 0.04, 'lowpass'); }
+        else if (ev === 'hurt') N(0.15, 1200, 2, 0.12);
+        else if (ev === 'death') T(1.2, 110, 45, 0.12, 'sawtooth');
+        else if (ev === 'step') N(0.1, 160, 1, 0.07, 'lowpass');
+        return;
       case 'grazer':
         if (ev === 'idle') { T(0.7, 150, 115, 0.12, 'sawtooth'); N(0.5, 400, 1, 0.04, 'lowpass'); }
         else if (ev === 'hurt') T(0.3, 240, 150, 0.14, 'sawtooth');
