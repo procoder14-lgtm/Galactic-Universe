@@ -22,6 +22,8 @@ const KINDS: Record<PlanetId, [StructureKind, number][]> = {
   glacius: [['igloo', 3], ['tower', 2], ['ruins', 2], ['cabin', 1], ['dungeon', 2]],
   rubra: [['pyramid', 3], ['wreck', 3], ['ruins', 2], ['dungeon', 2]],
   umbra: [['shrine', 3], ['wreck', 2], ['ruins', 1], ['dungeon', 2]],
+  pyra: [['wreck', 3], ['ruins', 2], ['shrine', 1], ['dungeon', 3]],
+  thalassa: [['cabin', 3], ['village', 1], ['tower', 2], ['well', 1], ['ruins', 1], ['dungeon', 1]],
   helios: [],
 };
 

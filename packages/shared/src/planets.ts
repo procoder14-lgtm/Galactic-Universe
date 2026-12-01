@@ -1,6 +1,6 @@
 import { Block } from './blocks.js';
 
-export type PlanetId = 'verdania' | 'rubra' | 'glacius' | 'umbra' | 'helios';
+export type PlanetId = 'verdania' | 'rubra' | 'glacius' | 'umbra' | 'helios' | 'pyra' | 'thalassa';
 
 export interface PlanetDef {
   id: PlanetId;
@@ -26,6 +26,10 @@ export interface PlanetDef {
   mapColor: number;
 }
 
+/**
+ * Note: multiplayer rooms pick their planet from a fixed list in the server (apps/server/src/index.ts) so that
+ * existing rooms keep their planet. New planets are single-player starts and starship destinations.
+ */
 export const PLANETS: Record<PlanetId, PlanetDef> = {
   verdania: {
     id: 'verdania', name: 'Verdania', description: 'A temperate green world of forests, beaches and oceans.',
@@ -50,6 +54,18 @@ export const PLANETS: Record<PlanetId, PlanetDef> = {
     surface: Block.AlienMoss, subsurface: Block.Basalt, rock: Block.Basalt, shore: Block.Basalt, liquid: Block.Air,
     treeChance: 0, heightScale: 14, baseHeight: 34, sky: 0x8a5ad8, fog: 0xc8a0f0, sunColor: 0xf0d8ff,
     gravityScale: 0.6, creature: 'scuttler', orbit: 7.2, mapColor: 0x7a4fc0,
+  },
+  pyra: {
+    id: 'pyra', name: 'Pyra', description: 'A volcanic world of black basalt ridges and glowing lava seas.',
+    surface: Block.Basalt, subsurface: Block.Basalt, rock: Block.Basalt, shore: Block.Basalt, liquid: Block.Lava,
+    treeChance: 0, heightScale: 24, baseHeight: 35, sky: 0x6a2a1e, fog: 0xa04a2a, sunColor: 0xffc890,
+    gravityScale: 1.1, creature: 'scuttler', orbit: 2.2, mapColor: 0xe0502a,
+  },
+  thalassa: {
+    id: 'thalassa', name: 'Thalassa', description: 'An ocean planet of turquoise seas and scattered sandy islands.',
+    surface: Block.Grass, subsurface: Block.Sand, rock: Block.Stone, shore: Block.Sand, liquid: Block.Water,
+    treeChance: 0.01, heightScale: 12, baseHeight: 27, sky: 0x2aa8e0, fog: 0xa8e8f0, sunColor: 0xfff8e8,
+    gravityScale: 1, creature: 'grazer', orbit: 8.6, mapColor: 0x2ab8c8,
   },
   helios: {
     id: 'helios', name: 'Helios Station', description: 'An orbital trading station between the worlds.',

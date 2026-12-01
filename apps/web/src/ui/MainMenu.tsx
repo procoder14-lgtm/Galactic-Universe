@@ -148,7 +148,7 @@ function NewWorld({ onBack, onCreate }: { onBack: () => void; onCreate: (s: Retu
         <div className="planet-grid">
           {PLANET_LIST.map((p) => (
             <button type="button" key={p.id} className={`planet ${planet === p.id ? 'on' : ''}`} onClick={() => setPlanet(p.id)} aria-pressed={planet === p.id}>
-              <span className="swatch" style={{ background: `linear-gradient(#${p.sky.toString(16).padStart(6, '0')}, #${(p.id === 'verdania' ? 0x5fa83a : p.id === 'rubra' ? 0xc8693a : p.id === 'glacius' ? 0xf2f6fa : 0x8a4fd0).toString(16)})` }} />
+              <span className="swatch" style={{ background: `linear-gradient(#${p.sky.toString(16).padStart(6, '0')}, #${(p.id === 'verdania' ? 0x5fa83a : p.id === 'rubra' ? 0xc8693a : p.id === 'glacius' ? 0xf2f6fa : p.id === 'pyra' ? 0xe0502a : p.id === 'thalassa' ? 0x2ab8c8 : 0x8a4fd0).toString(16)})` }} />
               <b>{p.name}</b><small>{p.description}</small><small>Gravity {Math.round(p.gravityScale * 100)}%</small>
             </button>
           ))}

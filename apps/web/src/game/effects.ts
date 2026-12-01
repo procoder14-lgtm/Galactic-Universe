@@ -375,6 +375,8 @@ export class Sky {
       verdania: [0xd8a070, 0x8a5a3a, 0.09, 1, 0x6a2a8a, 0x1a5a8a, 0.9, 0.42],
       rubra: [0x8ab0d8, 0x3a5a8a, 0.13, 0, 0x8a2a3a, 0x8a5a1a, -1.8, 0.35],
       glacius: [0xe0c890, 0xa07040, 0.16, 1, 0x2a6a8a, 0x5a2a8a, 2.6, 0.3],
+      pyra: [0x9a8a80, 0x5a4a44, 0.12, 0, 0x8a2a1a, 0x6a3a1a, 2.0, 0.5],
+      thalassa: [0xf0e0c0, 0xc0a070, 0.1, 1, 0x2a6aaa, 0x6a2a9a, -2.4, 0.38],
       umbra: [0x7ad0a0, 0x2a6a5a, 0.07, 1, 0x3a8a5a, 0x6a1a6a, -0.4, 0.55],
     };
     const b = B[planet];

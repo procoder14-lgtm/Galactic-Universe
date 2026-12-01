@@ -76,12 +76,12 @@ export class World {
     return b === -1 ? true : isSolid(b);
   }
 
-  /** Topmost solid block + 1 in a loaded column, or -1 if the chunk is missing. */
+  /** Topmost solid block (or liquid surface) + 1 in a loaded column, or -1 if the chunk is missing. */
   surfaceY(x: number, z: number): number {
     if (!this.getChunk(worldToChunk(x), worldToChunk(z))) return -1;
     for (let y = WORLD_HEIGHT - 1; y >= 0; y--) {
       const b = this.getBlock(x, y, z);
-      if (b !== Block.Air && (isSolid(b) || b === Block.Water)) return y + 1;
+      if (b !== Block.Air && (isSolid(b) || b === Block.Water || b === Block.Lava)) return y + 1;
     }
     return 1;
   }
@@ -95,7 +95,7 @@ export class World {
         this.ensureChunk(worldToChunk(x), worldToChunk(z));
         const y = this.surfaceY(x, z);
         const below = this.getBlock(x, y - 1, z);
-        if (below !== Block.Water && below !== Block.Leaves && below !== Block.Ice) {
+        if (below !== Block.Water && below !== Block.Lava && below !== Block.Leaves && below !== Block.Ice) {
           return { x: x + 0.5, y, z: z + 0.5 };
         }
       }

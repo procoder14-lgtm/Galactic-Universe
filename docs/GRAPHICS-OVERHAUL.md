@@ -105,3 +105,18 @@ limited to Cinematic.
   players have already explored (saves store edits, not chunks), which breaks "preserve world generation". The blocks
   are craftable and available in creative instead.
 - Screenshots: `ship-day.png`, `traffic-carrier.png`, `traffic-fighters.png`.
+
+### Phase 7: new planets ✅
+- **Pyra:** a volcanic world of basalt ridges and glowing **lava seas** (lava is the planet's liquid, so seas glow,
+  light the area at level 15 and burn). Red-orange sky, 1.1× gravity. Wrecks, ruins, shrines and dungeons. Tougher
+  spawns (troopers, drones, juggernauts by day; stalkers and brutes at night). Rust-coloured scuttler and glider variants.
+- **Thalassa:** an ocean planet; base height 27 is below sea level 32, so most of the surface is turquoise sea with
+  sandy, grassy islands. Cabins, a rare village, towers and wells. Grazers, gliders and vulpins.
+- Both appear in the new-world planet picker (with menu swatches), on the star map (orbits 2.2 and 8.6) and as
+  starship destinations. Each has its own sky body (Pyra a grey cratered moon, Thalassa a ringed sand-gold giant).
+- Fix found by the new test: `World.surfaceY` now treats the top of lava as the surface, and `findSpawn` rejects
+  lava. Before, a lava-sea column reported the seabed as its surface.
+- **Multiplayer:** the server picks each room's planet by hashing the room name across a fixed list, so adding planets
+  there would move existing rooms. That list is unchanged; Pyra and Thalassa are single-player planets for now.
+- Tests: `planets.test.ts` (lava seas without water, mostly-ocean Thalassa, dry spawn, spawn tables). 128/128 pass.
+- Screenshots: `planet-pyra-0.4.png`, `planet-pyra-0.02.png`, `planet-thalassa-0.38.png`.

@@ -92,13 +92,15 @@ export const SPAWN_TABLE: Record<string, { day: [CreatureKind, number][]; night:
   glacius: { day: [['grazer', 60], ['vulpin', 30]], night: [['stalker', 35], ['drone', 20], ['brute', 10], ['scuttler', 20], ['vulpin', 15]] },
   rubra: { day: [['scuttler', 55], ['glider', 20], ['trooper', 12], ['juggernaut', 3]], night: [['scuttler', 30], ['stalker', 25], ['drone', 20], ['brute', 12], ['juggernaut', 5]] },
   umbra: { day: [['scuttler', 35], ['glider', 45], ['vulpin', 10]], night: [['stalker', 35], ['scuttler', 30], ['drone', 25], ['glider', 10]] },
+  pyra: { day: [['scuttler', 45], ['trooper', 20], ['drone', 15], ['juggernaut', 5]], night: [['stalker', 30], ['brute', 20], ['drone', 25], ['juggernaut', 8], ['scuttler', 20]] },
+  thalassa: { day: [['grazer', 45], ['glider', 35], ['vulpin', 20]], night: [['scuttler', 30], ['stalker', 25], ['drone', 15], ['vulpin', 15]] },
   helios: { day: [], night: [] },
 };
 
 /** Planet-specific variant for a kind (e.g. shaggy white grazers on Glacius); rare variant chance handled by the sim. */
 export function planetVariant(kind: CreatureKind, planet: string): number {
   if (planet === 'glacius' && (kind === 'grazer' || kind === 'vulpin')) return 1;
-  if (planet === 'rubra' && (kind === 'glider' || kind === 'scuttler')) return 1;
+  if ((planet === 'rubra' || planet === 'pyra') && (kind === 'glider' || kind === 'scuttler')) return 1;
   if (planet === 'umbra' && (kind === 'glider' || kind === 'scuttler')) return 2;
   return 0;
 }
