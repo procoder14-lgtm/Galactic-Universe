@@ -11,8 +11,9 @@ import {
 } from '../storage/db';
 import { SettingsPanel } from './SettingsPanel';
 import { HelpPanel } from './HelpPanel';
+import { TitleScreen } from './TitleScreen';
 
-type View = 'home' | 'new' | 'worlds' | 'multi' | 'settings' | 'help';
+type View = 'title' | 'home' | 'new' | 'worlds' | 'multi' | 'settings' | 'help' | 'skins' | 'credits' | 'quit';
 const device = detectDevice();
 const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone;
 
@@ -24,7 +25,7 @@ function fmtBytes(n: number) {
 }
 
 export function MainMenu({ settings, onSettings, onStart }: { settings: Settings; onSettings: (s: Settings) => void; onStart: (s: Session) => void }) {
-  const [view, setView] = useState<View>('home');
+  const [view, setView] = useState<View>('title');
   const [worlds, setWorlds] = useState<WorldSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<WorldSummary | null>(null);
@@ -47,13 +48,16 @@ export function MainMenu({ settings, onSettings, onStart }: { settings: Settings
     }
   };
 
+  if (view === 'title') {
+    return <TitleScreen serverUrl={settings.serverUrl} onAction={(a) => setView(a === 'play' ? 'home' : a)} />;
+  }
+  const back = () => setView('title');
+
   return (
-    <div className="menu">
-      <div className="starfield" aria-hidden />
-      <header className="title">
-        <img src="/icons/icon.svg" alt="" width={72} height={72} />
+    <div className="menu with-art">
+      <div className="menu-art" aria-hidden />
+      <header className="title compact">
         <h1>GALACTIC <span>UNIVERSE</span></h1>
-        <p className="tagline">Mine. Build. Survive. Explore the stars.</p>
       </header>
 
       {error && <div className="banner warn" role="alert">{error} <button className="link" onClick={() => setError(null)}>Dismiss</button></div>}
@@ -72,6 +76,7 @@ export function MainMenu({ settings, onSettings, onStart }: { settings: Settings
           {device.iPadOrIPhone && !isStandalone && (
             <p className="hint install">Install on iPad/iPhone: tap <b>Share</b> → <b>Add to Home Screen</b> → <b>Add</b>. It then opens full-screen and works offline.</p>
           )}
+          <button className="btn" onClick={back}>‹ Title screen</button>
           <p className="hint small">v{__APP_VERSION__} · Saves stay on this device{storage ? ` · ${fmtBytes(storage.usage)} used${storage.persisted ? ' · protected storage' : ''}` : ''}</p>
         </nav>
       )}
@@ -110,9 +115,35 @@ export function MainMenu({ settings, onSettings, onStart }: { settings: Settings
         try { await importWorldFile(f); refresh(); } catch (err) { setError(`Import failed: ${(err as Error).message}`); }
       }} />
 
-      {view === 'multi' && <Multiplayer settings={settings} onSettings={onSettings} onBack={() => setView('home')} onStart={onStart} />}
-      {view === 'settings' && <SettingsPanel settings={settings} onChange={onSettings} onClose={() => setView('home')} />}
-      {view === 'help' && <HelpPanel onClose={() => setView('home')} />}
+      {view === 'multi' && <Multiplayer settings={settings} onSettings={onSettings} onBack={back} onStart={onStart} />}
+      {view === 'settings' && <SettingsPanel settings={settings} onChange={onSettings} onClose={back} />}
+      {view === 'skins' && (
+        <div className="panel narrow">
+          <h2>Skins</h2>
+          <label className="field">Explorer name (shown above you in multiplayer)
+            <input value={settings.name} maxLength={20} onChange={(e) => onSettings({ ...settings, name: e.target.value })} /></label>
+          <p className="hint">Your suit, colours, helmet and visor are customised in the <b>Suit Bay</b> once you are in a world:
+            press <b>G</b> (or the Suit Bay button on touch screens). You unlock more suits and colours by ranking up.</p>
+          <div className="row"><button className="btn primary" onClick={() => setView('home')}>Play</button><button className="btn" onClick={back}>Back</button></div>
+        </div>
+      )}
+      {view === 'credits' && (
+        <div className="panel narrow credits">
+          <h2>Credits</h2>
+          <p><b>GALACTIC UNIVERSE</b>: an original voxel sandbox among the stars.</p>
+          <p className="hint">Title art supplied by the game's creator. All in-game textures, models, creatures, ships, sounds and music are generated in code and original to this game.</p>
+          <p className="hint">Built with free and open-source software: Three.js, React, Vite, Workbox, ws, PostgreSQL, TypeScript and Vitest/Playwright (MIT, Apache-2.0 and PostgreSQL licences).</p>
+          <div className="row"><button className="btn" onClick={back}>Back</button></div>
+        </div>
+      )}
+      {view === 'quit' && (
+        <div className="panel narrow">
+          <h2>Thanks for playing!</h2>
+          <p className="hint">Your worlds are saved on this device. You can close this tab or app now, or go back to the title screen.</p>
+          <div className="row"><button className="btn primary" onClick={back}>Back to title</button></div>
+        </div>
+      )}
+      {view === 'help' && <HelpPanel onClose={back} />}
 
       {confirmDelete && (
         <div className="modal-backdrop">

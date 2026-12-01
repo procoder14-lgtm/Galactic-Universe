@@ -32,7 +32,7 @@ export default defineConfig({
       },
       workbox: {
         // App shell + game code only. Never cache multiplayer traffic or API responses.
-        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,webp,webmanifest}'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/ws/, /^\/api/],
         cleanupOutdatedCaches: true,

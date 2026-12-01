@@ -62,7 +62,8 @@ const http = createServer((req, res) => {
   handleApi(req, res, auth, store, presence, ALLOWED_ORIGINS).then((handled) => {
     if (handled) return;
     if (req.url === '/health') {
-      res.writeHead(200, { 'content-type': 'application/json' });
+      // Public, read-only status (the title screen shows the live player count), so any origin may read it.
+      res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
       res.end(JSON.stringify({ ok: true, protocol: PROTOCOL_VERSION, storage: store.kind, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.players.size, 0) }));
       return;
     }

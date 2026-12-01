@@ -398,3 +398,41 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 @keyframes planet-spin { from { background-position: 0% 0; } to { background-position: 200% 0; } }
 @keyframes orbit-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .loading-planet::before, .loading-planet i { animation: none; } }
+
+/* ───── Title screen (key art with real buttons laid over the painted ones) ───── */
+.title-screen { position: fixed; inset: 0; overflow: hidden; background: #070616; }
+.title-stage { position: absolute; width: max(100vw, 177.69vh); height: max(100vh, 56.28vw);
+  left: calc((100vw - max(100vw, 177.69vh)) / 2); top: calc((100vh - max(100vh, 56.28vw)) / 2); }
+.title-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; -webkit-user-select: none; animation: title-in 0.9s ease-out both; }
+@keyframes title-in { from { opacity: 0; transform: scale(1.03); } to { opacity: 1; transform: none; } }
+.title-btn { position: absolute; padding: 0; margin: 0; border: 0; background: transparent; cursor: pointer; border-radius: 0.6vw;
+  clip-path: polygon(3% 0, 97% 0, 100% 22%, 100% 78%, 97% 100%, 3% 100%, 0 78%, 0 22%); transition: background 0.15s, box-shadow 0.15s; -webkit-tap-highlight-color: transparent; }
+.title-btn:hover, .title-btn:focus-visible { background: linear-gradient(180deg, rgba(150, 225, 255, 0.22), rgba(90, 170, 255, 0.10)); outline: none; }
+.title-btn:active { background: rgba(255, 255, 255, 0.28); }
+.title-btn.primary:hover, .title-btn.primary:focus-visible { background: linear-gradient(180deg, rgba(170, 235, 255, 0.28), rgba(80, 160, 255, 0.12)); }
+.title-version { position: absolute; right: 1.3%; top: 1.4%; font-weight: 800; font-size: max(11px, 1.15vw); color: #fff; letter-spacing: 0.02em; text-shadow: 0 1px 3px #000; }
+.title-online { position: absolute; display: flex; align-items: center; justify-content: center; gap: 0.55em; font-weight: 600; font-size: max(11px, 1vw); color: #fff;
+  background: rgba(8, 12, 26, 0.94); border: 1.5px solid rgba(110, 200, 255, 0.75); box-shadow: 0 0 10px rgba(80, 180, 255, 0.35) inset;
+  clip-path: polygon(6% 0, 94% 0, 100% 30%, 100% 70%, 94% 100%, 6% 100%, 0 70%, 0 30%); white-space: nowrap; }
+.title-online i { width: 0.85em; height: 0.85em; border-radius: 50%; background: #20e050; box-shadow: 0 0 8px #20e050; }
+.title-online i.off { background: #8a90a0; box-shadow: none; }
+.title-online i.wait { background: #ffb347; box-shadow: 0 0 6px #ffb347; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* The in-art status covers the painted placeholder; when the art's right edge is cropped (iPad, phones) a copy is
+   pinned to the screen corner so the live count stays visible. */
+.title-online.pinned { display: none; position: fixed; left: auto; top: auto; right: calc(12px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); padding: 0.5em 1.1em; font-size: 13px; }
+@media (max-aspect-ratio: 8/5) { .title-online.pinned { display: flex; } }
+/* Portrait: fit the art to the width of the title (never crop the logo), centred, on a blurred copy of itself. */
+@media (max-aspect-ratio: 1/1) {
+  .title-screen::before { content: ''; position: absolute; inset: -30px; background: url('/art/title.webp') center / cover no-repeat; filter: blur(14px) brightness(0.55); }
+  .title-stage { width: 196vw; height: calc(196vw * 0.5628); left: -48vw; top: calc(50% - 98vw * 0.5628); }
+  .title-btn { touch-action: manipulation; }
+}
+@media (prefers-reduced-motion: reduce) { .title-art { animation: none; } }
+/* Inner menus sit on a dimmed, blurred copy of the key art. */
+.menu.with-art { background: #070616; }
+.menu-art { position: fixed; inset: -20px; background: url('/art/title.webp') center / cover no-repeat; filter: blur(10px) brightness(0.45) saturate(1.2); pointer-events: none; }
+.menu.with-art > *:not(.menu-art):not(.modal-backdrop) { position: relative; z-index: 1; }
+.title.compact { margin: 1vh 0 2vh; }
+.title.compact h1 { font-size: clamp(1.6rem, 5vw, 2.6rem); }
+.credits p { line-height: 1.5; }

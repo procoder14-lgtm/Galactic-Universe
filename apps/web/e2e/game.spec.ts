@@ -12,6 +12,7 @@ test('create a world, mine a block, save and reload', async ({ page }) => {
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/?debug=1');
   await expect(page.getByText('GALACTIC')).toBeVisible();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByText('New World').click();
   await page.locator('input[maxlength="32"]').fill('e2e-seed');
   await page.getByText('Create & Play').click();
@@ -63,7 +64,7 @@ test('menu works offline after first visit', async ({ page, context }) => {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByText('New World')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await expect(page.getByText(/Offline/)).toBeVisible();
   await context.setOffline(false);
 });
@@ -72,6 +73,7 @@ test('touch: hotbar taps work and layout fits portrait + landscape', async ({ pa
   test.skip(info.project.name !== 'ipad-emulated', 'touch-only test');
   void browserName;
   await page.goto('/?debug=1');
+  await page.getByRole('button', { name: 'Play', exact: true }).tap();
   await page.getByText('New World').tap();
   await page.getByText('Creative').tap();
   await page.getByText('Create & Play').tap();
@@ -100,6 +102,7 @@ test('starship: deploy, board, reach orbit, jump to Helios Station and back home
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/?debug=1');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByText('New World').click();
   await page.locator('input[maxlength="32"]').fill('e2e-space');
   await page.getByText('Create & Play').click();
@@ -144,6 +147,7 @@ test('exosuit: double jump, dash, slam kills, Suit Bay unlock/equip, survey oper
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/?debug=1');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByText('New World').click();
   await page.locator('input[maxlength="32"]').fill('e2e-exo');
   await page.getByText('Create & Play').click();
@@ -200,6 +204,7 @@ test('gamepad controls and cinematic boss intro', async ({ page, context }, info
     navigator.getGamepads = () => [{ id: 'Test Pad', index: 0, connected: true, mapping: 'standard', buttons: state.buttons, axes: state.axes, timestamp: 0 } as unknown as Gamepad];
   });
   await page.goto('/?debug=1');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByText('New World').click();
   await page.locator('input[maxlength="32"]').fill('e2e-pad');
   await page.getByText('Create & Play').click();
@@ -236,6 +241,7 @@ test('shaders menu: switch Off / Lite / Fancy / Ultra in game without errors', a
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto('/?debug=1');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByText('New World').click();
   await page.locator('input[maxlength="32"]').fill('shader-seed');
   await page.getByText('Create & Play').click();

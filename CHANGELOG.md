@@ -16,6 +16,9 @@ Full details, measurements and screenshots list: `docs/GRAPHICS-OVERHAUL.md`.
   flights now pass overhead.
 - **New planets:** Pyra (volcanic, lava seas) and Thalassa (ocean archipelago), single-player and starship
   destinations. Multiplayer room planets are unchanged.
+- **Title screen:** the new key art is the start screen, with working Play / Multiplayer / Settings / Skins /
+  Credits / Quit buttons placed exactly over the painted ones, the real version number and a live player count
+  from the multiplayer server. It adapts to iPad (4:3) and phones in portrait.
 - **HUD:** minimap with creature markers, compass strip, sci-fi chips, per-planet loading screen.
 - Fix: lava now counts as a surface for spawning, so spawns no longer land under lava seas.
 - Performance: emulated-iPad defaults (Low + Lite) measure within ~3% of 0.10.
