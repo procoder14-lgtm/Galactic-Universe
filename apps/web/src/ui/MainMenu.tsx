@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { PLANET_LIST, type PlanetId, type ServerMessage } from '@galactic/shared';
 import { newWorldSave, seedFromString, type GameMode } from '@galactic/game-core';
 import type { Session } from '../App';
@@ -13,7 +13,9 @@ import { SettingsPanel } from './SettingsPanel';
 import { HelpPanel } from './HelpPanel';
 import { TitleScreen } from './TitleScreen';
 
-type View = 'title' | 'home' | 'new' | 'worlds' | 'multi' | 'settings' | 'help' | 'skins' | 'credits' | 'quit';
+const Codex = lazy(() => import('./codex/Codex'));
+
+type View = 'title' | 'codex' | 'home' | 'new' | 'worlds' | 'multi' | 'settings' | 'help' | 'skins' | 'credits' | 'quit';
 const device = detectDevice();
 const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone;
 
@@ -48,6 +50,13 @@ export function MainMenu({ settings, onSettings, onStart }: { settings: Settings
     }
   };
 
+  if (view === 'codex') {
+    return (
+      <Suspense fallback={<div className="codex cx-loading" role="status">Opening the Galactic Codex…</div>}>
+        <Codex quality={settings.quality} onClose={() => setView('title')} />
+      </Suspense>
+    );
+  }
   if (view === 'title') {
     return <TitleScreen serverUrl={settings.serverUrl} onAction={(a) => setView(a === 'play' ? 'home' : a)} />;
   }

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.13.0 — The Galactic Codex
+- New **GALACTIC CODEX** button on the title screen, a holographic in-game encyclopedia and beginner guide:
+  - Home page with a turning holographic galaxy showing the real planets (tap one to read about it), an animated
+    title, illustrated category cards, beginner-guide and reading progress rings, search, and a **START HERE** guide.
+  - **Beginner's guide** in 11 steps with completion tracking.
+  - **Story & Lore** built only from what's in the game. Unknown history (the ancient builders, where the rogue
+    machines came from) is clearly marked **Planned**.
+  - **Objectives:** the main path (Vex's missions) vs optional activities.
+  - **Encyclopedia:** planets, creatures, droids, factions, weapons, vehicles, blocks and materials, technology,
+    biomes, survival and a glossary. Stats are read live from the game data, so they stay correct.
+  - Search, category filters, previous/next and arrow-key navigation, bookmarks, read/unread markers, glossary
+    tooltips, and interactive diagrams (star map, tech tree, day/night, controls, explorer's loop).
+  - Progress is saved on this device. Accounts don't sync it yet, because account sync currently covers game
+    progression only.
+  - Portraits of all 21 creatures and droids and landscapes of 6 planets, rendered from the game itself (~175 KB of
+    WebP, lazy-loaded). The Codex code (~20 KB gzipped) only loads when the Codex is opened. No 3D models; the
+    galaxy is a 2D canvas that follows the graphics quality and reduced-motion settings.
+
 ## 0.12.0 — Fish and new animals
 - **Fish** (new "swimmer" brain): **minnows** school in lakes and seas (4 colours incl. a rare golden one) and dart
   away together when you swim close; **glowfin** glow in the shallows at night; **snappers** are toothy predators

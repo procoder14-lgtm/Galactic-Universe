@@ -14,12 +14,13 @@ const box = (x0: number, y0: number, x1: number, y1: number) => ({
 const BUTTONS = [
   { id: 'play', label: 'Play', rect: box(641, 400, 1034, 477), primary: true },
   { id: 'multi', label: 'Multiplayer', rect: box(667, 492, 1007, 546) },
-  { id: 'settings', label: 'Settings', rect: box(667, 560, 1007, 613) },
-  { id: 'skins', label: 'Skins', rect: box(667, 626, 1007, 679) },
-  { id: 'credits', label: 'Credits', rect: box(667, 691, 1007, 744) },
-  { id: 'quit', label: 'Quit', rect: box(667, 757, 1007, 810) },
+  // (the painted Settings…Quit buttons were moved down one slot in the art to make room for the Codex)
+  { id: 'settings', label: 'Settings', rect: box(667, 625, 1007, 678) },
+  { id: 'skins', label: 'Skins', rect: box(667, 691, 1007, 744) },
+  { id: 'credits', label: 'Credits', rect: box(667, 756, 1007, 809) },
+  { id: 'quit', label: 'Quit', rect: box(667, 822, 1007, 875) },
 ] as const;
-export type TitleAction = (typeof BUTTONS)[number]['id'];
+export type TitleAction = (typeof BUTTONS)[number]['id'] | 'codex';
 
 /** Live player count from the multiplayer server's /health endpoint (no made-up numbers). */
 function useOnline(serverUrl: string) {
@@ -52,6 +53,9 @@ export function TitleScreen({ onAction, serverUrl }: { onAction: (a: TitleAction
             </button>
           ))}
         </nav>
+        <button className="title-codex" style={box(664, 558, 1010, 615)} onClick={() => onAction('codex')}>
+          <span className="tc-glyph" aria-hidden>◈</span><span className="tc-label">GALACTIC CODEX</span><span className="tc-new" aria-hidden>NEW</span>
+        </button>
         <span className="title-version">v{__APP_VERSION__}</span>
         <div className="title-online" style={box(1457, 875, 1656, 924)} role="status" title="Players on the multiplayer server right now"><i className={dot} />{status}</div>
       </div>

@@ -6,3 +6,4 @@
 
 Everything else in the game (textures, models, creatures, ships, sky, sounds) is generated in code and original.
 Open-source libraries keep their own licences (MIT / Apache-2.0); see `package.json` dependencies.
+| `codex/*.webp` (Codex portraits and planet views) | Screenshots rendered from GALACTIC UNIVERSE itself (original in-game models and terrain). | Original. |

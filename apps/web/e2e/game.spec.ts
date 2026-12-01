@@ -11,7 +11,7 @@ test('create a world, mine a block, save and reload', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/?debug=1');
-  await expect(page.getByText('GALACTIC')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await page.getByText('New World').click();
   await page.locator('input[maxlength="32"]').fill('e2e-seed');
