@@ -78,3 +78,12 @@ limited to Cinematic.
 - **Under water:** short blue-green fog that darkens with depth and at night; sky dome and clouds hidden.
 - **Entry splash:** spray particles plus a ripple ring, scaled with fall speed, alongside the existing splash sound.
 - Screenshots: `sky-day.png`, `sky-night.png`, `water-rain.png`, `water-fall.png`, `water-under.png`. No console errors.
+
+### Phase 5: combat effects ✅
+- **Energy bolts** (`Vfx.beam`): with any shader level above Off, player and enemy shots are now a travelling glowing
+  bolt (a white-hot core inside a coloured sheath, which bloom picks up) at 160 blocks/s, followed by a thin fading
+  trail. Sniper shots are twice as thick. With shaders Off, the original 1-pixel tracer is kept as the cheap fallback.
+- **Impacts** (`Vfx.impact`): spark spray with gravity, a white flash and a small lit smoke puff that rises and fades.
+- **Muzzle light:** for 70 ms each shot lights the surroundings in the weapon's colour. This reuses the held-light
+  uniform, so no new Three.js lights are added and no shaders recompile.
+- Screenshot: `combat-beams.png` (red, cyan and violet bolts with trails, plus an impact). No console errors.

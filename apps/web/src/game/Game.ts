@@ -241,6 +241,7 @@ export class Game {
   private remotes = new Map<string, RemotePlayer>();
   private myId: string | null = null;
   private wasInWater = false;
+  private muzzle = { t: 0, color: 0xffffff };
   private lightUniforms = newVoxelUniforms();
   /** Shader pack: which effects are running, the governor that can switch heavy ones off, and the voxel materials. */
   fx: ShaderFeatures;
@@ -1882,7 +1883,14 @@ export class Game {
     } else this.creatures.update(dt, false, this.camera.position);
   }
 
-  private addTracer(origin: THREE.Vector3, dir: THREE.Vector3, dist: number, color = 0xff9a5a) {
+  private addTracer(origin: THREE.Vector3, dir: THREE.Vector3, dist: number, color = 0xff9a5a, thick = 1) {
+    if (this.fx.level !== 'off') {
+      // Shader pack: glowing bolt that travels to the target, then sparks where it lands.
+      this.vfx.beam(origin.clone().addScaledVector(dir, 0.6), dir, Math.max(0, dist - 0.6), color, 160, thick);
+      const end = origin.clone().addScaledVector(dir, dist);
+      this.vfx.impact(end.x, end.y, end.z, color, dist > 1.5, thick > 1 ? 12 : 7);
+      return;
+    }
     const g = new THREE.BufferGeometry().setFromPoints([origin.clone().addScaledVector(dir, 0.6), origin.clone().addScaledVector(dir, dist)]);
     const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 1 }));
     this.vfx.burst(origin.x + dir.x * dist, origin.y + dir.y * dist, origin.z + dir.z * dist, 0.5, color, 0.15);
@@ -2295,8 +2303,11 @@ export class Game {
       return;
     }
     const color = def?.glow ?? 0xff9a5a;
-    this.addTracer(from, dir, dist, color);
-    if (def?.style === 'sniper') this.addTracer(from.clone().add(new THREE.Vector3(0, 0.01, 0)), dir, dist, 0xffffff);
+    const sniper = def?.style === 'sniper';
+    this.addTracer(from, dir, dist, color, sniper ? 2 : 1);
+    if (sniper && this.fx.level === 'off') this.addTracer(from.clone().add(new THREE.Vector3(0, 0.01, 0)), dir, dist, 0xffffff);
+    // Muzzle light: the shot briefly lights up the surroundings (reuses the held-light uniform, so no new lights).
+    this.muzzle = { t: 0.07, color };
   }
 
   private updateMissiles(dt: number) {
@@ -2476,6 +2487,14 @@ export class Game {
       hl.set(this.body.x - Math.sin(this.yaw) * 0.4, this.body.y + 1.3, this.body.z - Math.cos(this.yaw) * 0.4, hdef.light * flicker);
       this.lightUniforms.uHeldColor.value.setHex(hdef.lightColor ?? hdef.glow ?? hdef.color).multiplyScalar(hdef.id === 'torch' || hdef.id === 'lamp' ? 1.1 : 0.9);
     } else hl.w = 0;
+    if (this.muzzle.t > 0 && !this.piloting) {
+      this.muzzle.t -= 1 / 60;
+      const p = this.muzzle.t / 0.07;
+      if (p * 9 > hl.w) {
+        hl.set(this.body.x - Math.sin(this.yaw) * 0.9, this.body.y + 1.4, this.body.z - Math.cos(this.yaw) * 0.9, 9 * p);
+        this.lightUniforms.uHeldColor.value.setHex(this.muzzle.color);
+      }
+    }
     if (this.weather && Math.abs(this.weather.intensity - this.lastFogWeather) > 0.02) {
       this.lastFogWeather = this.weather.intensity;
       this.applyFog(this.weather.intensity);
