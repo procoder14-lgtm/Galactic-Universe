@@ -63,7 +63,7 @@ const http = createServer((req, res) => {
     if (handled) return;
     if (req.url === '/health') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, storage: store.kind, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.players.size, 0) }));
+      res.end(JSON.stringify({ ok: true, protocol: PROTOCOL_VERSION, storage: store.kind, rooms: rooms.size, players: [...rooms.values()].reduce((n, r) => n + r.players.size, 0) }));
       return;
     }
     res.writeHead(200, { 'content-type': 'text/plain' });
