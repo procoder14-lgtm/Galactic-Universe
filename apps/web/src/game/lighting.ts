@@ -143,9 +143,9 @@ export function applyVoxelMaterial(
         if (water) tuv2 += abs(vWN.y) < 0.5 ? vec2(0.0, uTime * 1.1) : vec2(uTime * 0.035, uTime * 0.05); // sides fall like a waterfall
         if (lava) tuv2 += vec2(uTime * 0.012, -uTime * 0.02);
         vec3 nW = normalize(vWN);
-        vec2 gdx = dFdx(tuv2), gdy = dFdy(tuv2);
         float cellTint = 1.0;
         #ifdef FX_VARIATION
+        vec2 gdx = dFdx(tuv2), gdy = dFdy(tuv2);
         // Per-block variety: rotate (tops) or mirror (sides) natural textures and nudge their brightness,
         // so a field of grass or a cliff of stone doesn't repeat the same tile. textureGrad keeps mips seamless.
         if (varies(lyr)) {
@@ -162,8 +162,12 @@ export function applyVoxelMaterial(
           cellTint = 0.94 + 0.12 * hash12(cell.zx + 3.1 + cell.y);
         }
         #endif
+        #ifdef FX_VARIATION
         vec4 texel = textureGrad(uAtlas, vec3(tuv2, lyr), gdx, gdy);
         texel.rgb *= cellTint;
+        #else
+        vec4 texel = texture(uAtlas, vec3(tuv2, lyr));
+        #endif
         vec3 V = normalize(vWorld - cameraPosition);
         float waterF = 0.0; vec3 waterRefl = vec3(0.0); float glint = 0.0; float wet = 0.0; float rough = 0.9; float specK = 0.0;
         if (water) {
@@ -226,7 +230,11 @@ export function applyVoxelMaterial(
         #endif
         #ifdef FX_DETAIL
         // Ultra: per-pixel normal + roughness + specular from the procedural surface maps.
+        #ifdef FX_VARIATION
         vec4 surf = textureGrad(uSurface, vec3(tuv2, lyr), gdx, gdy);
+        #else
+        vec4 surf = texture(uSurface, vec3(tuv2, lyr));
+        #endif
         rough = surf.b; specK = surf.a;
         if (!leafy) {
           vec3 T = abs(nW.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);

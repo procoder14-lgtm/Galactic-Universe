@@ -21,7 +21,7 @@ export const EFFECT_INFO: Record<ShaderEffect, { label: string; level: ShaderLev
   glow: { label: 'Glowing lights', level: 'lite', hint: 'Brighter torches, crystals and lava with warmer light falloff' },
   foliage: { label: 'Foliage lighting', level: 'lite', hint: 'Sunlight through leaves and natural colour variation' },
   traffic: { label: 'Ships in the sky', level: 'lite', hint: 'A capital ship and fighter flights pass overhead now and then' },
-  variation: { label: 'Texture variation', level: 'lite', hint: 'Rotates and tints natural blocks so terrain does not repeat' },
+  variation: { label: 'Texture variation', level: 'fancy', hint: 'Rotates and tints natural blocks so terrain does not repeat' },
   bloom: { label: 'Bloom', level: 'fancy', hint: 'Light sources and the sun glow softly (extra pass)' },
   shadows: { label: 'Soft shadows', level: 'fancy', hint: 'Sun and moon shadows (uses the most power)' },
   aa: { label: 'Anti-aliasing', level: 'fancy', hint: 'Smooths jagged edges (FXAA; SMAA on Ultra)' },

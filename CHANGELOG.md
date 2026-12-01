@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.11.0 — 2026-12-01 — Graphics overhaul
+Full details, measurements and screenshots list: `docs/GRAPHICS-OVERHAUL.md`.
+- **Cinematic shader level** (above Ultra, never auto-selected): GTAO ambient occlusion, film lens (vignette, grain,
+  edge fringing), stronger bloom and light shafts. New switches: Ambient occlusion, Film lens, Texture variation
+  (Fancy+), Ships in the sky (Lite+).
+- **Texture variation:** natural blocks are rotated, mirrored and tinted per block, so terrain no longer tiles.
+- **New blocks:** Tech Panel, Light Strip (light source), Faction Banner (original emblem) and Framed Window, each
+  with a recipe.
+- **Sky:** each planet has a neighbouring giant (some ringed) and a second moon, a night-time nebula band, and twice
+  as many coloured stars.
+- **Water:** waterfalls with rushing foam, rain ripple rings, murky underwater fog, splashes when you jump in.
+- **Combat FX:** travelling glowing energy bolts with trails, spark and smoke impacts, muzzle light.
+- **Ships:** new "Corsair" player starship with exhaust plumes. An original "Bastion" carrier and "Dart" fighter
+  flights now pass overhead.
+- **New planets:** Pyra (volcanic, lava seas) and Thalassa (ocean archipelago), single-player and starship
+  destinations. Multiplayer room planets are unchanged.
+- **HUD:** minimap with creature markers, compass strip, sci-fi chips, per-planet loading screen.
+- Fix: lava now counts as a surface for spawning, so spawns no longer land under lava seas.
+- Performance: emulated-iPad defaults (Low + Lite) measure within ~3% of 0.10.
+
 ## 0.10.0 — 2026-12-01 — Living creatures and droids
 - **16 creature kinds, every one with its own voxel model** (faces, glowing eyes/cores, plating, fur layers, joints, colour
   variants, rare variants), built as merged per-part meshes with shared cached geometry:

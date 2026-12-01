@@ -43,7 +43,7 @@ limited to Cinematic.
 (newest last)
 
 ### Phase 1: textures ✅
-- **Texture variation** (`FX_VARIATION`, new Lite switch "Texture variation"): 19 natural textures (grass, dirt, stone,
+- **Texture variation** (`FX_VARIATION`, switch "Texture variation"; moved to Fancy in Phase 10 for performance): 19 natural textures (grass, dirt, stone,
   sand, ores, snow, moss, leaves, ice…) are rotated 0/90/180/270° on tops, mirrored on sides and brightness-tinted ±6%
   per block from a world-position hash. Sampling uses `textureGrad` with the same transform, so mip selection has no seams.
   This costs nothing extra: one hash and one bitmask lookup per fragment.
@@ -132,3 +132,24 @@ limited to Cinematic.
 - **Loading screen:** a turning planet in each world's colours (all 6 planets), orbit ring, title and percentage;
   honours `prefers-reduced-motion`. Not visually verified yet: loading finished before the screenshot could be taken.
 - Screenshots: `hud-desktop.png`, `hud-ipad.png` (emulated iPad, touch layout).
+
+### Phase 10: performance and verification ✅ (real-device checks still outstanding)
+- **Regression found and fixed:** the first measurement showed emulated iPad defaults (Low + Lite) dropping from
+  ~12.6 to ~7.9 FPS on the software renderer. Toggling features one at a time traced it to per-block texture rotation:
+  `textureGrad` with explicit derivatives costs about 25–30% there. Two fixes:
+  1. `textureGrad` now runs only when variation is on; otherwise the shader uses plain `texture()` as before.
+  2. "Texture variation" moved from Lite to **Fancy**, so iPad and low-end defaults don't pay for it.
+- **Before/after (same seed, same emulated iPad, software GPU, 6-second runs):**
+
+  | Build | FPS | p95 frame time | Draw calls |
+  |---|---|---|---|
+  | 0.10 | 13.0 / 13.2 | 103 / 93 ms | 54 |
+  | 0.11 | 12.3 / 13.0 | 104 / 97 ms | 56 (+2: carrier passing overhead) |
+
+  Heap is unchanged (~35–37 MB).
+- Desktop Fancy on the software renderer: 2.8 → 2.5 FPS. Fancy now includes texture variation. Software-GPU numbers
+  for heavy levels say little about real GPUs.
+- **Checks:** `pnpm typecheck` ✅ · `pnpm lint` ✅ · `pnpm test` 128/128 ✅ (with Postgres) ·
+  `pnpm test:e2e -- --trace off` 11/11 ✅ · no console or shader errors in any screenshot run.
+- **Not verified:** a real iPad 10 (Safari) and real desktop GPUs, especially Cinematic GTAO cost. Bisecting also
+  showed traffic, minimap and sky bodies within run-to-run noise on the software renderer.
