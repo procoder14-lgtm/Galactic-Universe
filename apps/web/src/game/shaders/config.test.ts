@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { recommendedShaderLevel, resolveFeatures } from './config';
+import { atLeast, postWanted, recommendedShaderLevel, resolveFeatures } from './config';
 import { ShaderGovernor } from './governor';
 
 describe('shader pack configuration', () => {
@@ -14,6 +14,10 @@ describe('shader pack configuration', () => {
     expect(fancy.on.detail).toBe(false);
     const ultra = resolveFeatures({ level: 'ultra', toggles: {} }, false);
     expect(ultra.on.detail && ultra.on.clouds).toBe(true);
+    expect(ultra.on.ao || ultra.on.lens).toBe(false);
+    const cine = resolveFeatures({ level: 'cinematic', toggles: {} }, false);
+    expect(cine.on.ao && cine.on.lens && cine.on.detail && cine.on.variation && postWanted(cine)).toBe(true);
+    expect(atLeast('cinematic', 'ultra') && !atLeast('fancy', 'ultra')).toBe(true);
   });
 
   it('players can switch individual effects off; touch devices skip light shafts by default', () => {
@@ -28,6 +32,7 @@ describe('shader pack configuration', () => {
     expect(recommendedShaderLevel({ touch: true, recommended: 'low', gpu: 'Apple GPU' })).toBe('lite');
     expect(recommendedShaderLevel({ touch: false, recommended: 'low', gpu: 'SwiftShader' })).toBe('lite');
     expect(recommendedShaderLevel({ touch: false, recommended: 'high', gpu: 'NVIDIA' })).toBe('fancy');
+    expect(recommendedShaderLevel({ touch: false, recommended: 'ultra', gpu: 'NVIDIA' })).not.toBe('cinematic');
   });
 
   it('the governor turns off the most expensive effect after sustained low FPS, never while resolution can still drop', () => {

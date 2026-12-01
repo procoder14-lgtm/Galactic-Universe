@@ -52,3 +52,15 @@ limited to Cinematic.
   pixel texture. Old saves are unaffected because the new ids are only appended.
 - Verified: typecheck, lint, 126 vitest (including recipe uniqueness), build, and a screenshot comparison with
   variation on and off (`vary-off.png` / `vary-on.png`). No shader errors.
+
+### Phase 2: Cinematic level ✅
+- New shader level **Cinematic** (above Ultra; never auto-selected). It includes everything in Ultra plus:
+  - **Ambient occlusion (GTAO)** from `three/addons` (`GTAOPass`), with 16 samples on desktop, or half-resolution and
+    8 samples on touch devices. The sky dome and clouds (`userData.noAO`) are hidden from the AO pre-pass so cloud
+    undersides don't go grey.
+  - **Film lens** (original shader, runs last): vignette, fine animated grain and slight chromatic fringing at the edges.
+  - Bloom ×1.3 with a wider radius and lower threshold; light shafts at 0.75 instead of 0.55; 4096 shadow map on
+    desktop (as on Ultra).
+- New individual switches: "Ambient occlusion (GTAO)" and "Film lens". When frames drop, the governor switches AO off first.
+- `atLeast(level, min)` helper; unit tests cover Cinematic features and confirm it is never recommended automatically.
+- Screenshots: `cine-ultra.png` vs `cine-cinematic.png`. No shader errors.

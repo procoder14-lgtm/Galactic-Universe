@@ -9,6 +9,7 @@ const LEVEL_TEXT: Record<ShaderLevel, string> = {
   lite: 'Cinematic colour, warm sunsets, blue moonlit nights, haze, reflective water, wet rain, glowing lights and leaves lit by the sun. Almost free — recommended for iPad and low-end computers.',
   fancy: 'Lite + bloom, soft sun and moon shadows, anti-aliasing and light shafts. Needs a decent GPU.',
   ultra: 'Fancy + detailed block surfaces (normal, roughness and specular maps), sharper shadows, SMAA, two cloud layers and advanced water. For strong desktops.',
+  cinematic: 'Ultra + ambient occlusion, stronger bloom and light shafts, and a film lens (vignette, grain). For screenshots and gaming PCs — never chosen automatically.',
 };
 const rank = (l: ShaderLevel) => SHADER_LEVELS.indexOf(l);
 

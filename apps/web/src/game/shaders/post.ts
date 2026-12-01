@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import type { ShaderFeatures } from './config';
 
 /**
@@ -44,7 +45,33 @@ const GodRaysShader = {
 };
 
 /**
- * The Fancy/Ultra post-processing chain, built only with the effects that are on:
+ * Cinematic "film lens": a soft vignette, fine animated grain and a touch of chromatic fringing toward the
+ * corners. Runs last, in display space. Original shader.
+ */
+const LensShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uTime: { value: 0 },
+  },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float uTime;
+    varying vec2 vUv;
+    float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 c = vUv - 0.5;
+      float r2 = dot(c, c);
+      vec2 off = c * r2 * 0.012;
+      vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
+      col *= mix(1.0, smoothstep(0.85, 0.18, r2 * 1.6), 0.55);
+      float g = h(gl_FragCoord.xy + fract(uTime * 7.31) * 113.0) - 0.5;
+      col += g * 0.035 * (1.0 - dot(col, vec3(0.33)));
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+};
+
+/**
+ * The Fancy/Ultra/Cinematic post-processing chain, built only with the effects that are on:
  * scene → light shafts → bloom → tone mapping/colour grading (OutputPass) → FXAA or SMAA.
  * Everything is guarded: if the device can't build it, the game keeps rendering directly.
  */
@@ -54,6 +81,9 @@ export class PostFX {
   private bloom: UnrealBloomPass | null = null;
   private fxaa: ShaderPass | null = null;
   private smaa: SMAAPass | null = null;
+  private gtao: GTAOPass | null = null;
+  private lens: ShaderPass | null = null;
+  private time = 0;
   private target: THREE.WebGLRenderTarget;
 
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, f: ShaderFeatures, touch: boolean) {
@@ -68,24 +98,48 @@ export class PostFX {
     this.composer.setPixelRatio(pr);
     this.composer.setSize(size.x, size.y);
     this.composer.addPass(new RenderPass(scene, camera));
+    if (f.on.ao) {
+      // Ground-truth AO from three/addons: a normal+depth pre-pass, AO and a denoise. Tablets run it at half size.
+      const gtao = new GTAOPass(scene, camera, size.x, size.y);
+      gtao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.5, thickness: 2, scale: 1.1, samples: touch ? 8 : 16 });
+      gtao.blendIntensity = 0.85;
+      if (touch) {
+        const base = gtao.setSize.bind(gtao);
+        gtao.setSize = (w: number, h: number) => base(Math.max(1, w >> 1), Math.max(1, h >> 1));
+      }
+      // Sky dome and clouds are far backdrops; AO on them only darkens cloud bellies, so hide them from it.
+      const render = gtao.render.bind(gtao);
+      const hidden: THREE.Object3D[] = [];
+      gtao.render = (...a: Parameters<GTAOPass['render']>) => {
+        for (const o of scene.children) if (o.userData.noAO && o.visible) { o.visible = false; hidden.push(o); }
+        try { render(...a); } finally { for (const o of hidden) o.visible = true; hidden.length = 0; }
+      };
+      this.gtao = gtao;
+      this.composer.addPass(gtao);
+    }
     if (f.on.godrays) {
       this.godrays = new ShaderPass(GodRaysShader);
       this.composer.addPass(this.godrays);
     }
     if (f.on.bloom) {
       // Bloom at half resolution (cheap enough for tablets); only bright things glow.
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), touch ? 0.32 : 0.38, 0.4, half ? 1.0 : 0.88);
+      const cine = f.level === 'cinematic';
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), (touch ? 0.32 : 0.38) * (cine ? 1.3 : 1), cine ? 0.55 : 0.4, half ? (cine ? 0.92 : 1.0) : 0.88);
       this.composer.addPass(this.bloom);
     }
     this.composer.addPass(new OutputPass());
     if (f.on.aa) {
-      if (f.level === 'ultra' && !touch) {
+      if ((f.level === 'ultra' || f.level === 'cinematic') && !touch) {
         this.smaa = new SMAAPass();
         this.composer.addPass(this.smaa);
       } else {
         this.fxaa = new ShaderPass(FXAAShader);
         this.composer.addPass(this.fxaa);
       }
+    }
+    if (f.on.lens) {
+      this.lens = new ShaderPass(LensShader);
+      this.composer.addPass(this.lens);
     }
     this.setSize(size.x, size.y);
   }
@@ -107,6 +161,8 @@ export class PostFX {
   }
 
   render(dt: number) {
+    this.time += dt;
+    if (this.lens) this.lens.material.uniforms.uTime.value = this.time % 100;
     this.composer.render(dt);
   }
 
@@ -115,5 +171,7 @@ export class PostFX {
     this.target.dispose();
     this.bloom?.dispose();
     this.smaa?.dispose();
+    this.gtao?.dispose();
+    this.lens?.dispose();
   }
 }

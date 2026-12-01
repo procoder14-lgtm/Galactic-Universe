@@ -181,6 +181,7 @@ export class Sky {
     );
     this.dome.renderOrder = -10;
     this.dome.frustumCulled = false;
+    this.dome.userData.noAO = true; // far backdrop: no ambient occlusion
     const n = withStars ? 700 : 0;
     const p = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
@@ -196,6 +197,7 @@ export class Sky {
     this.stars.renderOrder = -9;
     this.clouds = new THREE.Group();
     this.clouds.position.y = 104;
+    this.clouds.userData.noAO = true;
     if (withClouds && !space) this.addClouds(26, 4242, false);
   }
 
@@ -274,6 +276,7 @@ export class Sky {
         mesh.setMatrixAt(i, m);
       }
       this.highClouds = new THREE.Group();
+      this.highClouds.userData.noAO = true;
       this.highClouds.add(mesh);
       // Must be called after the sky is in the scene (the high layer joins the same parent).
       this.clouds.parent?.add(this.highClouds);

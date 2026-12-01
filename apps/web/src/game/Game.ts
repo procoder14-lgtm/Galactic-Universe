@@ -20,7 +20,7 @@ import { extrudedItem } from './itemSprites';
 import { CreatureView } from './creatures';
 import { Particles, Sky, Weather } from './effects';
 import { applyVoxelMaterial, newVoxelUniforms } from './lighting';
-import { EFFECT_INFO, postWanted, resolveFeatures, type ShaderEffect, type ShaderFeatures, type ShaderSettings } from './shaders/config';
+import { EFFECT_INFO, atLeast, postWanted, resolveFeatures, type ShaderEffect, type ShaderFeatures, type ShaderSettings } from './shaders/config';
 import { installGrading } from './shaders/glsl';
 import { updateEnvironment } from './shaders/env';
 import { ShaderGovernor } from './shaders/governor';
@@ -567,8 +567,9 @@ export class Game {
     const touch = !!this.opts.touch;
     const level = this.fx.level;
     const on = level === 'off' ? q.shadows : this.fx.on.shadows;
-    const size = level === 'ultra' ? (touch ? 2048 : 4096) : level === 'fancy' ? (touch ? 1024 : 2048) : Math.max(1024, q.shadowMapSize);
-    const half = level === 'ultra' ? 56 : 40;
+    const hi = atLeast(level, 'ultra');
+    const size = hi ? (touch ? 2048 : 4096) : level === 'fancy' ? (touch ? 1024 : 2048) : Math.max(1024, q.shadowMapSize);
+    const half = hi ? 56 : 40;
     const key = `${on}|${size}|${half}`;
     if (key === this.shadowKey) return;
     this.shadowKey = key;
@@ -582,8 +583,8 @@ export class Game {
       c.left = c.bottom = -half; c.right = c.top = half; c.near = 1; c.far = 200;
       c.updateProjectionMatrix();
       sh.bias = -0.0006;
-      sh.normalBias = level === 'ultra' ? 0.035 : 0.05;
-      sh.radius = level === 'off' ? 1 : level === 'ultra' ? 2 : 3; // softer edges
+      sh.normalBias = hi ? 0.035 : 0.05;
+      sh.radius = level === 'off' ? 1 : hi ? 2 : 3; // softer edges
     }
     this.chunks.setShadows(on);
     // Every lit material must be recompiled for the change.
@@ -596,7 +597,7 @@ export class Game {
   /** (Re)build the post-processing chain when the effects that need it change. Never throws. */
   private setupPost() {
     const want = !this.postFailed && postWanted(this.fx);
-    const key = want ? `${this.fx.level}|${this.fx.on.bloom}|${this.fx.on.aa}|${this.fx.on.godrays}` : '';
+    const key = want ? `${this.fx.level}|${this.fx.on.bloom}|${this.fx.on.aa}|${this.fx.on.godrays}|${this.fx.on.ao}|${this.fx.on.lens}` : '';
     if (key === this.postKey) return;
     this.postKey = key;
     this.post?.dispose();
@@ -646,7 +647,7 @@ export class Game {
     if (facing <= 0.1 || p.z > 1) { this.post!.setSun(null, 0, this.sky.sunColor); return; }
     this.godUv.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
     const edge = Math.max(Math.abs(p.x), Math.abs(p.y));
-    const strength = 0.55 * Math.min(1, d * 1.5) * THREE.MathUtils.clamp(1.6 - edge, 0, 1) * (this.weather?.raining ? 0.3 : 1);
+    const strength = (this.fx.level === 'cinematic' ? 0.75 : 0.55) * Math.min(1, d * 1.5) * THREE.MathUtils.clamp(1.6 - edge, 0, 1) * (this.weather?.raining ? 0.3 : 1);
     this.post!.setSun(this.godUv, strength, this.sky.sunColor);
   }
 
