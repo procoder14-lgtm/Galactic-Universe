@@ -7,7 +7,7 @@ export type ShaderLevel = 'off' | 'lite' | 'fancy' | 'ultra' | 'cinematic';
 export const SHADER_LEVELS: ShaderLevel[] = ['off', 'lite', 'fancy', 'ultra', 'cinematic'];
 
 export type ShaderEffect =
-  | 'grading' | 'sky' | 'fog' | 'water' | 'wet' | 'glow' | 'foliage' | 'variation'   // Lite (in-material, ~free)
+  | 'grading' | 'sky' | 'fog' | 'water' | 'wet' | 'glow' | 'foliage' | 'variation' | 'traffic'   // Lite (in-material, ~free)
   | 'bloom' | 'shadows' | 'aa' | 'godrays'                               // Fancy (extra passes)
   | 'detail' | 'clouds'                                                  // Ultra
   | 'ao' | 'lens';                                                       // Cinematic
@@ -20,6 +20,7 @@ export const EFFECT_INFO: Record<ShaderEffect, { label: string; level: ShaderLev
   wet: { label: 'Wet surfaces in rain', level: 'lite', hint: 'Darker, shiny ground and puddles while it rains' },
   glow: { label: 'Glowing lights', level: 'lite', hint: 'Brighter torches, crystals and lava with warmer light falloff' },
   foliage: { label: 'Foliage lighting', level: 'lite', hint: 'Sunlight through leaves and natural colour variation' },
+  traffic: { label: 'Ships in the sky', level: 'lite', hint: 'A capital ship and fighter flights pass overhead now and then' },
   variation: { label: 'Texture variation', level: 'lite', hint: 'Rotates and tints natural blocks so terrain does not repeat' },
   bloom: { label: 'Bloom', level: 'fancy', hint: 'Light sources and the sun glow softly (extra pass)' },
   shadows: { label: 'Soft shadows', level: 'fancy', hint: 'Sun and moon shadows (uses the most power)' },

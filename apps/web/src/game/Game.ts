@@ -26,6 +26,7 @@ import { updateEnvironment } from './shaders/env';
 import { ShaderGovernor } from './shaders/governor';
 import { surfaceTextureArray } from './shaders/surface';
 import type { PostFX } from './shaders/post';
+import { SkyTraffic } from './skyTraffic';
 import { blockTextureArray } from './blockTextures';
 import { LodManager } from './lod';
 import { SHIP, buildShipMesh } from './ship';
@@ -444,6 +445,7 @@ export class Game {
     this.detachInput();
     this.post?.dispose();
     this.post = null;
+    this.setTraffic(false);
     // The network client is owned by the App session (closed on quit), not by the engine.
     this.opts.net && (this.opts.net.client.onMessage = this.opts.net.client.onStatus = undefined);
     this.chunks.dispose();
@@ -542,6 +544,19 @@ export class Game {
     return resolveFeatures({ level, toggles: s.shaders?.toggles ?? {} }, !!this.opts?.touch, this.governor.disabled);
   }
 
+  private traffic: SkyTraffic | null = null;
+  private setTraffic(on: boolean) {
+    if (on && !this.traffic) {
+      this.traffic = new SkyTraffic(this.world.seed);
+      this.traffic.setReach(this.camera.far);
+      this.scene.add(this.traffic.group);
+    } else if (!on && this.traffic) {
+      this.scene.remove(this.traffic.group);
+      this.traffic.dispose();
+      this.traffic = null;
+    }
+  }
+
   /** Recompute the running effects and update everything that depends on them (only when they change). */
   applyShaders() {
     this.fx = this.computeFx(this.opts.settings);
@@ -550,6 +565,7 @@ export class Game {
     this.shaderKey = key;
     this.renderer.toneMapping = this.fx.on.grading ? THREE.CustomToneMapping : THREE.NoToneMapping;
     this.sky.setFx(this.fx.on.sky, this.fx.on.clouds);
+    this.setTraffic(this.fx.on.traffic && !this.isStation);
     // Ultra: generate the surface maps once, the first time they are needed.
     if (this.fx.on.detail && !this.lightUniforms.uSurface.value) {
       try { this.lightUniforms.uSurface.value = surfaceTextureArray(); } catch (e) { console.error('[shaders] surface maps failed', e); this.governor.disabled.add('detail'); this.fx = this.computeFx(this.opts.settings); }
@@ -684,6 +700,7 @@ export class Game {
     this.camera.far = Math.max(300, far + 50);
     this.camera.updateProjectionMatrix();
     this.sky?.setFar(this.camera.far);
+    this.traffic?.setReach(this.camera.far);
   }
 
   // ───────────────────────── actions from UI / keys ─────────────────────────
@@ -1091,6 +1108,7 @@ export class Game {
       this.updateMissiles(dt);
       this.sky.update(dt, this.camera.position, this.scene.background as THREE.Color, this.scene.fog as THREE.Fog);
       this.weather?.update(dt, this.camera.position);
+      this.traffic?.update(dt, this.camera.position, this.sky.daylight);
       this.particles.update(dt);
       this.updateRemotes(dt);
     }
@@ -1254,7 +1272,7 @@ export class Game {
     group.rotation.y = this.ship.yaw;
     const speed = Math.hypot(body.vx, body.vy, body.vz);
     const s = this.piloting ? 0.6 + Math.min(1, speed / 20) * 1.4 + Math.sin(performance.now() / 50) * 0.1 : 0.3;
-    for (const f of flames) f.scale.set(1, 1, s * 3);
+    for (const f of flames) f.scale.set(1, 1, s * 1.2);
     void dt;
   }
 

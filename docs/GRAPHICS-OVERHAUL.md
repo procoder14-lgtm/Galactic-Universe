@@ -87,3 +87,21 @@ limited to Cinematic.
 - **Muzzle light:** for 70 ms each shot lights the surroundings in the weapon's colour. This reuses the held-light
   uniform, so no new Three.js lights are added and no shaders recompile.
 - Screenshot: `combat-beams.png` (red, cyan and violet bolts with trails, plus an impact). No console errors.
+
+### Phase 6: ships and sky traffic ✅ (structures: deliberately not changed)
+- **Player starship** (`ship.ts`) rebuilt as the original "Corsair" class: layered hull with panel seams, framed
+  canopy, side intakes, nose sensor and warning chevrons, wing stripes, red/green nav lights, wing-root cannons, twin
+  angled tail fins, nozzle rings, and additive exhaust plumes pivoted at the nozzles that stretch with throttle. The
+  collision box is unchanged. All boxes share one geometry.
+- **Ambient sky traffic** (`skyTraffic.ts`, new Lite switch "Ships in the sky"; off on stations):
+  - The "Bastion" carrier (about 110 blocks: armoured spine, split prow, dorsal command towers, three-engine stern,
+    window strips) drifts across the sky every 2.5–6 minutes.
+  - "Dart" fighters (slim pod, forward-swept blade wings) streak past in V-formations of 2–4.
+  - Each model is merged into one geometry with baked face shading and haze, plus one glow mesh, so a pass costs about
+    2 draw calls per ship. Hulls dim at night; engines and windows stay lit.
+  - Purely decorative and client-side (not networked).
+  - Both designs are original and are not copies of any film or franchise ship.
+- **Tech blocks in structures:** not done on purpose. Adding them to world generation would change terrain in areas
+  players have already explored (saves store edits, not chunks), which breaks "preserve world generation". The blocks
+  are craftable and available in creative instead.
+- Screenshots: `ship-day.png`, `traffic-carrier.png`, `traffic-fighters.png`.
