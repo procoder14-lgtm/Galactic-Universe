@@ -66,7 +66,8 @@ const LensShader = {
       vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
       // Ultra Pro Max grade: richer saturation, warm highlights and teal-leaning shadows.
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(col, mix(vec3(l), col, 1.22) * mix(vec3(0.94, 0.98, 1.06), vec3(1.07, 1.0, 0.9), smoothstep(0.15, 0.75, l)), uGrade);
+      col = mix(col, mix(vec3(l), col, 1.12) * mix(vec3(0.94, 0.98, 1.06), vec3(1.07, 1.0, 0.9), smoothstep(0.15, 0.75, l)), uGrade);
+      col = mix(col, clamp(col, 0.0, 1.0) * clamp(col, 0.0, 1.0) * (3.0 - 2.0 * clamp(col, 0.0, 1.0)), 0.18 * uGrade); // contrast S-curve
       col *= mix(1.0, smoothstep(0.85, 0.18, r2 * 1.6), 0.55);
       float g = h(gl_FragCoord.xy + fract(uTime * 7.31) * 113.0) - 0.5;
       col += g * 0.035 * (1.0 - dot(col, vec3(0.33)));
@@ -129,7 +130,7 @@ export class PostFX {
       // Bloom at half resolution (cheap enough for tablets); only bright things glow.
       const cine = isCinematic(f.level);
       const max = f.level === 'max';
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), (touch ? 0.32 : 0.38) * (max ? 1.4 : cine ? 1.3 : 1), max ? 0.65 : cine ? 0.55 : 0.4, half ? (cine ? 0.92 : 1.0) : 0.88);
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), (touch ? 0.32 : 0.38) * (max ? 1.05 : cine ? 1.3 : 1), max ? 0.5 : cine ? 0.55 : 0.4, half ? (max ? 1.08 : cine ? 0.92 : 1.0) : 0.88);
       this.composer.addPass(this.bloom);
     }
     this.composer.addPass(new OutputPass());

@@ -661,10 +661,10 @@ export class Game {
     if (!this.reflection) {
       const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
       const ext = this.renderer.extensions;
-      this.reflection = new PlanarReflection(size.x, size.y, ext.has('EXT_color_buffer_half_float') || ext.has('EXT_color_buffer_float'), this.opts.touch ? 0.35 : 0.5);
+      this.reflection = new PlanarReflection(size.x, size.y, ext.has('EXT_color_buffer_half_float') || ext.has('EXT_color_buffer_float'), this.opts.touch ? 0.35 : 0.75);
     }
     const size = this.renderer.getDrawingBufferSize(tmpV2D);
-    if (this.reflection.target.width !== Math.max(1, Math.round(size.x * (this.opts.touch ? 0.35 : 0.5)))) this.reflection.setSize(size.x, size.y);
+    if (this.reflection.target.width !== Math.max(1, Math.round(size.x * (this.opts.touch ? 0.35 : 0.75)))) this.reflection.setSize(size.x, size.y);
     const planeY = SEA_LEVEL + 1;
     // Hide what must not be mirrored: the first-person hands/items and the water itself (shader discards it).
     const hv = this.held.visible, ov = this.heldOff.visible;
@@ -714,7 +714,7 @@ export class Game {
     if (facing <= 0.1 || p.z > 1) { this.post!.setSun(null, 0, this.sky.sunColor); return; }
     this.godUv.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
     const edge = Math.max(Math.abs(p.x), Math.abs(p.y));
-    const strength = (this.fx.level === 'max' ? 0.9 : this.fx.level === 'cinematic' ? 0.75 : 0.55) * Math.min(1, d * 1.5) * THREE.MathUtils.clamp(1.6 - edge, 0, 1) * (this.weather?.raining ? 0.3 : 1);
+    const strength = (this.fx.level === 'max' ? 0.45 : this.fx.level === 'cinematic' ? 0.75 : 0.55) * Math.min(1, d * 1.5) * THREE.MathUtils.clamp(1.6 - edge, 0, 1) * (this.weather?.raining ? 0.3 : 1);
     this.post!.setSun(this.godUv, strength, this.sky.sunColor);
   }
 

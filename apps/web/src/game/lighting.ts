@@ -216,13 +216,17 @@ export function applyVoxelMaterial(
           waterRefl = skyColor(R);
           #ifdef FX_REFLECT
           if (uReflPass > 0.5) discard; // water itself never appears in its own reflection
+          // Ultra Pro Max: all water is deep, clear and glassy (dark teal body, mostly mirror); sea-level water
+          // mirrors the actual scene below, other water (ponds, rivers, falls) reflects the sky.
+          texel.rgb = mix(texel.rgb, vec3(0.02, 0.09, 0.12), nW.y > 0.5 ? 0.8 : 0.35);
+          waterF = mix(0.55, 0.97, fres);
           if (nW.y > 0.5 && abs(vWorld.y - uReflY) < 0.7) {
             // Mirror image of the scene, rippled by the wave normal.
-            vec4 rp = uReflMat * vec4(vWorld.x + wn.x * 0.9, uReflY, vWorld.z + wn.z * 0.9, 1.0);
+            vec4 rp = uReflMat * vec4(vWorld.x + wn.x * 0.45, uReflY, vWorld.z + wn.z * 0.45, 1.0);
             vec2 ruv = rp.xy / rp.w;
             if (all(greaterThan(ruv, vec2(0.002))) && all(lessThan(ruv, vec2(0.998)))) {
               waterRefl = texture(uReflTex, ruv).rgb;
-              waterF = mix(0.4, 0.96, fres);
+              waterF = mix(0.6, 0.97, fres);
             }
           }
           #endif

@@ -211,15 +211,21 @@ export class Sky {
             if (d.y < 0.0) col = uHorizon * (1.0 + d.y * 0.4);
             vec3 sd = normalize(uSunDir);
             float s = max(dot(d, sd), 0.0);
-            col += uSunColor * (pow(s, 900.0) * 3.0 + pow(s, 24.0) * 0.35 + pow(s, 4.0) * 0.12) * uSunVis;
+            // Ultra Pro Max keeps the sun a crisp disc with a tight halo instead of a washed-out glare.
+            col += uSunColor * (pow(s, 900.0) * 3.0 + (pow(s, 24.0) * 0.35 + pow(s, 4.0) * 0.12) * (1.0 - 0.7 * uArt)) * uSunVis;
+            if (uArt > 0.5) {
+              // Deep, saturated blue toward the zenith and a warm band low on the horizon (painted-sky look).
+              col = mix(col, col * vec3(0.5, 0.72, 1.18), pow(h, 0.7) * 0.65 * (1.0 - uNight));
+              col += vec3(0.3, 0.1, 0.0) * exp(-abs(d.y) * 7.0) * 0.4 * (1.0 - uNight);
+            }
             if (uFx > 0.5) {
               // Shader-pack sky: bright haze around the sun, a glowing sunset band on the horizon,
               // deeper zenith, a moon with a halo and faint airglow at night.
               float band = exp(-abs(d.y) * 9.0);
               float az = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(sd.x, 0.0, sd.z))), 0.0), 3.0);
               col += uSunColor * band * uLow * (0.1 + 0.75 * az);
-              col += uSunColor * pow(s, 2.0) * 0.08 * uSunVis * (1.0 - h);
-              col += uSunColor * (pow(s, 3.0) * 0.22 + pow(s, 16.0) * 0.5) * uLow;
+              col += uSunColor * pow(s, 2.0) * 0.08 * uSunVis * (1.0 - h) * (1.0 - 0.8 * uArt);
+              col += uSunColor * (pow(s, 3.0) * 0.22 + pow(s, 16.0) * 0.5) * uLow * (1.0 - 0.5 * uArt);
               col *= mix(1.0, 0.85, pow(h, 1.5) * (1.0 - uNight));
               vec3 md = -sd;
               float m = max(dot(d, md), 0.0);
