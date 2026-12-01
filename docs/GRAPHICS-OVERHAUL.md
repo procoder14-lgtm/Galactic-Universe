@@ -1,0 +1,54 @@
+# Graphics overhaul — inventory, roadmap and progress
+
+The progress log is kept here so the work can resume at any point. Status: ✅ done and tested · 🟡 partial · ⬜ not started.
+
+## 1. Inventory (before this overhaul, v0.10)
+| System | Where | State |
+|---|---|---|
+| Block textures | `apps/web/src/game/blockTextures.ts`, `packages/shared/src/textures.ts` | 59 procedural 16×16 layers in one `DataArrayTexture` (no downloads) |
+| Surface maps (normal / roughness / specular) | `shaders/surface.ts` | Generated from the albedo; Ultra only |
+| Voxel material | `lighting.ts` | Lambert + `onBeforeCompile`: baked sky/block light, AO, wind, water, wet, glow, foliage, fog |
+| Shader pack | `shaders/*` | Off / Lite / Fancy / Ultra, per-effect switches, governor, fallbacks |
+| Post-processing | `shaders/post.ts` | Lazy-loaded: light shafts, ½-res bloom, OutputPass grading, FXAA/SMAA |
+| Sky | `effects.ts` (`Sky`) | Gradient dome, sun, moon, stars, instanced voxel clouds (two layers on Ultra) |
+| Weather / particles / VFX | `effects.ts`, `vfx.ts` | Rain/snow points, block particles, bursts, rings, tracers |
+| Creatures & droids | `creatures/*` | 16 voxel rigs, procedural animation, LOD |
+| Player / NPC | `avatar.ts` | Box avatar with suit classes and helmets |
+| Held items | `viewmodel.ts`, `itemSprites.ts` | Bespoke weapon models + extruded pixel sprites |
+| Ship | `ship.ts` | Simple box ship |
+| HUD / menus | `apps/web/src/ui/*`, `styles.css` | React + CSS |
+
+**Licensing:** everything is original and generated in code. No external assets, so no licences to track. If CC0 assets are
+added later, record them in `apps/web/public/LICENSES.md`.
+
+**Hard limits:** WebGL 2 forward renderer. The iPad 10 (A14, 4 GB) default is Low + Lite. Any full-screen pass must be optional
+and reduced resolution. There is no depth-prepass in Lite, so effects that need depth (SSAO, depth-based water colour, SSR) are
+limited to Cinematic.
+
+## 2. Roadmap and progress
+| Phase | Item | Status |
+|---|---|---|
+| 1 Textures | Per-block texture variation (rotation / mirroring / tint by world position) | see log |
+| 1 Textures | New tech blocks: tech panel, light strip, faction banner (original emblem), framed window | see log |
+| 2 Lighting | **Cinematic** level: GTAO ambient occlusion, vignette, film grain, stronger rays and bloom | see log |
+| 3 Water/sky | Waterfall flow on vertical water faces, underwater tint, entry splashes | see log |
+| 3 Water/sky | Sky bodies: ringed planet, moons, nebula band, richer starfield | see log |
+| 5 Combat FX | Impact sparks + smoke, glowing beam tracers, muzzle light | see log |
+| 6 Structures/vehicles | Starship model upgrade + engine glow; ambient sky traffic (original capital ship + fighters); tech blocks in structures | see log |
+| 7 Planets | New volcanic planet (Pyra) and ocean planet (Thalassa) | see log |
+| 9 UI | Minimap with compass, sci-fi HUD styling, loading screen | see log |
+| 10 | Perf, tests, screenshots, deploy | see log |
+
+## 3. Log
+(newest last)
+
+### Phase 1: textures ✅
+- **Texture variation** (`FX_VARIATION`, new Lite switch "Texture variation"): 19 natural textures (grass, dirt, stone,
+  sand, ores, snow, moss, leaves, ice…) are rotated 0/90/180/270° on tops, mirrored on sides and brightness-tinted ±6%
+  per block from a world-position hash. Sampling uses `textureGrad` with the same transform, so mip selection has no seams.
+  This costs nothing extra: one hash and one bitmask lookup per fragment.
+- **New blocks** (ids 45–48): Tech Panel, Light Strip (emits light 12), Faction Banner (original crimson-and-gold
+  eight-point star emblem; no existing franchise insignia), Framed Window (translucent). Each has an item, a recipe and a
+  pixel texture. Old saves are unaffected because the new ids are only appended.
+- Verified: typecheck, lint, 126 vitest (including recipe uniqueness), build, and a screenshot comparison with
+  variation on and off (`vary-off.png` / `vary-on.png`). No shader errors.

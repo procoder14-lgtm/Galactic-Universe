@@ -54,7 +54,7 @@ function itemIdForBlock(block: number): string | undefined {
     [Block.Dirt]: 'dirt', [Block.Sand]: 'sand', [Block.Log]: 'log', [Block.Planks]: 'planks',
     [Block.Cobble]: 'cobble', [Block.RedSand]: 'red_sand', [Block.RedRock]: 'red_rock', [Block.Snow]: 'snow',
     [Block.Ice]: 'ice', [Block.Glass]: 'glass', [Block.MetalPlate]: 'metal_plate', [Block.Lamp]: 'lamp',
-    [Block.CraftingTable]: 'crafting_table', [Block.Workbench]: 'workbench', [Block.Torch]: 'torch', [Block.Basalt]: 'basalt', [Block.Stone]: 'stone', [Block.Grass]: 'grass',
+    [Block.CraftingTable]: 'crafting_table', [Block.Workbench]: 'workbench', [Block.Torch]: 'torch', [Block.TechPanel]: 'tech_panel', [Block.LightStrip]: 'light_strip', [Block.Banner]: 'banner', [Block.FramedWindow]: 'framed_window', [Block.Basalt]: 'basalt', [Block.Stone]: 'stone', [Block.Grass]: 'grass',
     [Block.Leaves]: 'leaves',
   };
   return map[block];

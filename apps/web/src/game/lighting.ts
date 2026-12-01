@@ -5,6 +5,16 @@ import { featureKey } from './shaders/config';
 import { GLSL_COMMON, fogFragment } from './shaders/glsl';
 
 const f = (n: number) => `${n}.0`;
+
+/** Textures that look natural rotated/mirrored per block (bitmask over texture-array layers). */
+const VARY: (keyof typeof TEX)[] = ['grass_top', 'grass_side', 'dirt', 'stone', 'sand', 'red_sand', 'snow', 'snow_side', 'cobble', 'coal_ore', 'iron_ore', 'crystal_ore', 'bedrock', 'basalt', 'alien_moss_top', 'alien_moss_side', 'red_rock', 'leaves', 'ice'];
+const VARY_MASK = [0, 0, 0, 0];
+for (const n of VARY) { const i = TEX[n]; VARY_MASK[i >> 5] |= 1 << (i & 31); }
+const VARY_GLSL = `bool varies(float lyr) {
+  uint i = uint(lyr + 0.5);
+  uint w = i < 32u ? ${VARY_MASK[0] >>> 0}u : i < 64u ? ${VARY_MASK[1] >>> 0}u : i < 96u ? ${VARY_MASK[2] >>> 0}u : ${VARY_MASK[3] >>> 0}u;
+  return ((w >> (i & 31u)) & 1u) == 1u;
+}`;
 const isLayer = (v: string, ...ids: number[]) => ids.map((id) => `abs(${v} - ${f(id)}) < 0.5`).join(' || ');
 
 /** Uniforms shared by every voxel material (updated once per frame by the game). */
@@ -45,6 +55,7 @@ function defines(fx: ShaderFeatures, kind: string): string {
   if (on.foliage) d.push('FX_FOLIAGE');
   if (on.detail && kind !== 'emissive') d.push('FX_DETAIL');
   if (on.bloom) d.push('FX_HDR');
+  if (on.variation) d.push('FX_VARIATION');
   return d.map((x) => `#define ${x}\n`).join('');
 }
 
@@ -121,7 +132,8 @@ export function applyVoxelMaterial(
         varying vec2 vTexUv;
         varying float vLayer;
         ${lit ? 'varying float vSky;\nvarying float vBlock;' : ''}
-        ${GLSL_COMMON}`)
+        ${GLSL_COMMON}
+        ${VARY_GLSL}`)
       .replace('#include <map_fragment>', `
         float lyr = floor(vLayer + 0.5);
         vec2 tuv2 = vTexUv;
@@ -130,8 +142,28 @@ export function applyVoxelMaterial(
         bool leafy = ${isLayer('lyr', TEX.leaves, TEX.tall_grass, TEX.red_flower, TEX.blue_flower, TEX.wheat, TEX.wheat_sprout, TEX.alien_cap)};
         if (water) tuv2 += vec2(uTime * 0.035, uTime * 0.05);
         if (lava) tuv2 += vec2(uTime * 0.012, -uTime * 0.02);
-        vec4 texel = texture(uAtlas, vec3(tuv2, lyr));
         vec3 nW = normalize(vWN);
+        vec2 gdx = dFdx(tuv2), gdy = dFdy(tuv2);
+        float cellTint = 1.0;
+        #ifdef FX_VARIATION
+        // Per-block variety: rotate (tops) or mirror (sides) natural textures and nudge their brightness,
+        // so a field of grass or a cliff of stone doesn't repeat the same tile. textureGrad keeps mips seamless.
+        if (varies(lyr)) {
+          vec3 cell = floor(vWorld - nW * 0.01);
+          float hv = hash12(cell.xz * 1.37 + cell.y * 7.13);
+          vec2 base = floor(tuv2), fu = tuv2 - base;
+          if (abs(nW.y) > 0.5) {
+            int r = int(hv * 4.0);
+            if (r == 1) { fu = vec2(fu.y, 1.0 - fu.x); gdx = vec2(gdx.y, -gdx.x); gdy = vec2(gdy.y, -gdy.x); }
+            else if (r == 2) { fu = 1.0 - fu; gdx = -gdx; gdy = -gdy; }
+            else if (r == 3) { fu = vec2(1.0 - fu.y, fu.x); gdx = vec2(-gdx.y, gdx.x); gdy = vec2(-gdy.y, gdy.x); }
+          } else if (hv > 0.5) { fu.x = 1.0 - fu.x; gdx.x = -gdx.x; gdy.x = -gdy.x; }
+          tuv2 = base + fu;
+          cellTint = 0.94 + 0.12 * hash12(cell.zx + 3.1 + cell.y);
+        }
+        #endif
+        vec4 texel = textureGrad(uAtlas, vec3(tuv2, lyr), gdx, gdy);
+        texel.rgb *= cellTint;
         vec3 V = normalize(vWorld - cameraPosition);
         float waterF = 0.0; vec3 waterRefl = vec3(0.0); float glint = 0.0; float wet = 0.0; float rough = 0.9; float specK = 0.0;
         if (water) {
@@ -177,7 +209,7 @@ export function applyVoxelMaterial(
         #endif
         #ifdef FX_DETAIL
         // Ultra: per-pixel normal + roughness + specular from the procedural surface maps.
-        vec4 surf = texture(uSurface, vec3(tuv2, lyr));
+        vec4 surf = textureGrad(uSurface, vec3(tuv2, lyr), gdx, gdy);
         rough = surf.b; specK = surf.a;
         if (!leafy) {
           vec3 T = abs(nW.x) > 0.5 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);

@@ -260,6 +260,51 @@ R.chest_side = (x, y) => {
 };
 R.chest_top = (x, y) => (x === 0 || x === 15 || y === 0 || y === 15 ? hex(0x4a3018) : x === 1 || y === 1 ? hex(0xb08050) : shade(R.planks(y, x), 0.85));
 
+// ── Futuristic building blocks (original designs) ──
+R.tech_panel = (() => {
+  const n = fbm(181, 0.12);
+  return (x, y) => {
+    if (y === 0 || y === 15) return hex(0x1a1e26);
+    if (y === 1) return hex(0x5a6478);                                         // lit top edge
+    if (x === 7 && y > 2 && y < 13) return hex(0x1e222c);                       // centre seam
+    if ((x === 2 || x === 12) && (y === 3 || y === 12)) return hex(0x8a93a8);   // bolts
+    if (y === 13 && x >= 3 && x <= 5) return hex(x === 4 ? 0x7cf0ff : 0x2a3a48); // status LEDs
+    if (y === 13 && x === 10) return hex(0xff4a5a);
+    const scratch = (x * 7 + y * 3) % 23 === 0;
+    return shade(ramp([0x2e3440, 0x343a48, 0x3a4252, 0x424a5c], n(x, y)), scratch ? 1.25 : y < 7 ? 1.04 : 0.96);
+  };
+})();
+R.tech_panel_top = (x, y) => {
+  if (x % 8 === 0 || y % 8 === 0) return hex(0x1e222c);
+  if ((x % 8 === 1 || y % 8 === 1)) return hex(0x4a5468);
+  if ((x % 8 === 4) && (y % 8 === 4)) return hex(0x7cf0ff);
+  return hex(((x >> 3) + (y >> 3)) % 2 ? 0x363c4a : 0x30364a);
+};
+R.light_strip = (x, y) => {
+  if (y < 2 || y > 13) return hex(0x22262e);
+  if (y === 2 || y === 13) return hex(0x5a6478);
+  const core = y === 7 || y === 8;
+  return hex(core ? (x % 4 === 0 ? 0x8ae4ff : 0xb8f4ff) : y === 6 || y === 9 ? 0x58c4ec : 0x1e5a80);
+};
+R.banner = (x, y) => {
+  // Crimson banner with a gold border and an original eight-point "compass star" emblem.
+  if (x === 0 || x === 15) return hex(0x5a1018);
+  if (x === 1 || x === 14 || y === 0 || y === 15) return hex(0xd8a838);
+  const dx = x - 7.5, dy = y - 7.5, r = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+  const star = r < 2.2 + 3.2 * Math.pow(Math.abs(Math.cos(a * 4)), 6);
+  if (star && r > 1.2) return hex(0xf4ead8);
+  if (r <= 1.2) return hex(0xd8a838);
+  if (Math.abs(r - 6) < 0.5) return hex(0xe8c8a8);
+  return shade(hex(0xa01c2c), y % 2 ? 0.94 : 1.02);
+};
+R.framed_window = (x, y) => {
+  if (x <= 1 || y <= 1 || x >= 14 || y >= 14) return hex(x === 0 || y === 0 ? 0x6a7488 : 0x3a4252, 255);
+  if (x === 7 || x === 8) return hex(0x3a4252, 255);                          // mullion
+  if ((x + y === 9 || x + y === 10) && x < 7) return [255, 255, 255, 150];    // glint
+  if ((x + y === 22) && x > 8) return [255, 255, 255, 110];
+  return [150, 200, 230, 60];
+};
+
 R.lava = (() => {
   // Molten rock: bright yellow-orange flow lines with darker cooling crust patches.
   const n = fbm(171, 0.15), c = vnoise(172, 4);

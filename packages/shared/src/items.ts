@@ -94,6 +94,10 @@ export const ITEMS: Record<string, ItemDef> = {
   rift_shard: { ...mat('rift_shard', 'Rift Shard', 0xff6a3a, 'Unstable ember crystal. Crimson sabers burn with it.'), light: 3 },
   dark_alloy: blockItem('dark_alloy', 'Dark Alloy', Block.DarkAlloy, 0x2a2d38),
   lab_tile: blockItem('lab_tile', 'Lab Tile', Block.LabTile, 0xe8eef6),
+  tech_panel: blockItem('tech_panel', 'Tech Panel', Block.TechPanel, 0x3a4050),
+  light_strip: { ...blockItem('light_strip', 'Light Strip', Block.LightStrip, 0x9ae8ff), light: 6 },
+  banner: blockItem('banner', 'Faction Banner', Block.Banner, 0xb02030),
+  framed_window: blockItem('framed_window', 'Framed Window', Block.FramedWindow, 0x9ab8c8),
   energy_cell: mat('energy_cell', 'Energy Cell', 0x7cf0a0),
   // ── Melee ──
   wood_sword: melee('wood_sword', 'Wooden Sword', 'sword', 0xc49a5c, 4, 0.45),
@@ -203,6 +207,10 @@ export const RECIPES: Recipe[] = ([
   { id: 'droid_sentry', output: { item: 'droid_sentry', count: 1 }, pattern: ['LNL', 'MEM', ' M '], key: K, station: true },
   { id: 'droid_medic', output: { item: 'droid_medic', count: 1 }, pattern: [' N ', 'GXG', ' M '], key: K, station: true },
   { id: 'droid_porter', output: { item: 'droid_porter', count: 1 }, pattern: ['M M', 'INI', 'M M'], key: K, station: true },
+  { id: 'tech_panel', output: { item: 'tech_panel', count: 4 }, pattern: ['MIM', 'I I', 'MIM'], key: K, station: true },
+  { id: 'light_strip', output: { item: 'light_strip', count: 4 }, pattern: ['GXG'], key: K, station: true },
+  { id: 'banner', output: { item: 'banner', count: 2 }, pattern: ['FFF', 'FRF', ' S '], key: { ...K, R: 'red_sand' }, bench: true },
+  { id: 'framed_window', output: { item: 'framed_window', count: 4 }, pattern: [' M ', 'MGM', ' M '], key: K, station: true },
   { id: 'starship', output: { item: 'starship', count: 1 }, inputs: { metal_plate: 16, energy_cell: 8, glass: 4, star_crystal: 4 }, station: true },
 ] as RecipeSpec[]).map(shaped);
 

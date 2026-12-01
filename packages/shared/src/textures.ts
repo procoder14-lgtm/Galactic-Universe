@@ -11,6 +11,7 @@ export const TEXTURES = [
   'alien_moss_top', 'alien_moss_side', 'basalt', 'dark_alloy', 'conduit', 'lab_tile', 'reactor', 'beacon', 'alien_stem',
   'alien_cap', 'red_crystal', 'fungus', 'power_core', 'crate', 'tall_grass', 'red_flower', 'blue_flower',
   'workbench_top', 'workbench_side', 'water_flow', 'torch', 'chest_top', 'chest_side', 'lava',
+  'tech_panel', 'tech_panel_top', 'light_strip', 'banner', 'framed_window',
 ] as const;
 export type TextureName = (typeof TEXTURES)[number];
 export const TEX: Record<TextureName, number> = Object.fromEntries(TEXTURES.map((n, i) => [n, i])) as Record<TextureName, number>;
@@ -61,6 +62,10 @@ const FACES: Partial<Record<Block, [TextureName, TextureName, TextureName]>> = {
   [Block.Torch]: ['torch', 'torch', 'torch'],
   [Block.Chest]: ['chest_top', 'chest_side', 'chest_top'],
   [Block.Lava]: ['lava', 'lava', 'lava'],
+  [Block.TechPanel]: ['tech_panel_top', 'tech_panel', 'tech_panel_top'],
+  [Block.LightStrip]: ['light_strip', 'light_strip', 'light_strip'],
+  [Block.Banner]: ['dark_alloy', 'banner', 'dark_alloy'],
+  [Block.FramedWindow]: ['framed_window', 'framed_window', 'framed_window'],
 };
 
 /** Precomputed lookup: LAYER[block * 3 + (0 top | 1 side | 2 bottom)]. */

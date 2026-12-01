@@ -44,6 +44,10 @@ export enum Block {
   Torch = 42,
   Chest = 43,
   Lava = 44,
+  TechPanel = 45,
+  LightStrip = 46,
+  Banner = 47,
+  FramedWindow = 48,
 }
 
 export interface BlockDef {
@@ -109,6 +113,10 @@ export const BLOCKS: Record<number, BlockDef> = {
   [Block.Torch]: d(Block.Torch, 'Torch', 0xffb050, 0x8a6a42, 0x8a6a42, { solid: false, transparent: true, plant: true, emissive: true, hardness: 0.02, drop: 'torch' }),
   [Block.Chest]: d(Block.Chest, 'Loot Chest', 0xa87a40, 0x8a6030, 0x8a6030, { hardness: 0.8 }),
   [Block.Lava]: d(Block.Lava, 'Lava', 0xff6a1a, 0xff5a10, 0xe84a10, { solid: false, emissive: true, hardness: Infinity, drop: null }),
+  [Block.TechPanel]: d(Block.TechPanel, 'Tech Panel', 0x3a4050, 0x343a48, 0x2a2e38, { hardness: 3 }),
+  [Block.LightStrip]: d(Block.LightStrip, 'Light Strip', 0x9ae8ff, 0x7ad0f0, 0x5ab0d0, { hardness: 1, emissive: true }),
+  [Block.Banner]: d(Block.Banner, 'Faction Banner', 0xb02030, 0xb02030, 0x801820, { hardness: 0.5 }),
+  [Block.FramedWindow]: d(Block.FramedWindow, 'Framed Window', 0x9ab8c8, 0x9ab8c8, 0x9ab8c8, { hardness: 0.6, transparent: true }),
   [Block.AlienMoss]: d(Block.AlienMoss, 'Alien Moss', 0x8a4fd0, 0x5a4a6a, 0x5a4a6a, { hardness: 0.6, drop: 'dirt' }),
   [Block.Basalt]: d(Block.Basalt, 'Basalt', 0x3c3a40, 0x36343a, 0x302e34, { hardness: 1.8 }),
   [Block.WheatSprout]: d(Block.WheatSprout, 'Wheat Sprout', 0x6ab040, 0x6ab040, 0x6ab040, {
@@ -133,7 +141,7 @@ export const BLOCKS: Record<number, BlockDef> = {
 };
 
 /** Blocks drawn in the alpha-blended pass. */
-export const TRANSLUCENT = new Set<number>([Block.Water, Block.Glass, Block.Ice]);
+export const TRANSLUCENT = new Set<number>([Block.Water, Block.Glass, Block.Ice, Block.FramedWindow]);
 
 export const BLOCK_COUNT = Object.keys(BLOCKS).length;
 
