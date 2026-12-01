@@ -412,7 +412,7 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .title-btn.primary:hover, .title-btn.primary:focus-visible { background: linear-gradient(180deg, rgba(170, 235, 255, 0.28), rgba(80, 160, 255, 0.12)); }
 .title-version { position: absolute; right: 1.3%; top: 1.4%; font-weight: 800; font-size: max(11px, 1.15vw); color: #fff; letter-spacing: 0.02em; text-shadow: 0 1px 3px #000; }
 .title-online { position: absolute; display: flex; align-items: center; justify-content: center; gap: 0.55em; font-weight: 600; font-size: max(11px, 1vw); color: #fff;
-  background: rgba(8, 12, 26, 0.94); border: 1.5px solid rgba(110, 200, 255, 0.75); box-shadow: 0 0 10px rgba(80, 180, 255, 0.35) inset;
+  background: #080c1a; border: 1.5px solid rgba(110, 200, 255, 0.75); box-shadow: 0 0 10px rgba(80, 180, 255, 0.35) inset;
   clip-path: polygon(6% 0, 94% 0, 100% 30%, 100% 70%, 94% 100%, 6% 100%, 0 70%, 0 30%); white-space: nowrap; }
 .title-online i { width: 0.85em; height: 0.85em; border-radius: 50%; background: #20e050; box-shadow: 0 0 8px #20e050; }
 .title-online i.off { background: #8a90a0; box-shadow: none; }

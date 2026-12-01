@@ -53,7 +53,7 @@ export function TitleScreen({ onAction, serverUrl }: { onAction: (a: TitleAction
           ))}
         </nav>
         <span className="title-version">v{__APP_VERSION__}</span>
-        <div className="title-online" style={box(1461, 878, 1652, 921)} role="status" title="Players on the multiplayer server right now"><i className={dot} />{status}</div>
+        <div className="title-online" style={box(1457, 875, 1656, 924)} role="status" title="Players on the multiplayer server right now"><i className={dot} />{status}</div>
       </div>
       <div className="title-online pinned" aria-hidden><i className={dot} />{status}</div>
     </div>
