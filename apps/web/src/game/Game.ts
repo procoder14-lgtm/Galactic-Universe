@@ -48,6 +48,8 @@ export interface Settings {
   autoJump: boolean;
   fpsCap30: boolean;
   showStats: boolean;
+  /** Minimap and compass in the corner of the HUD. */
+  showMinimap?: boolean;
   invertY: boolean;
   touchControls: 'auto' | 'on' | 'off';
   name: string;
@@ -542,6 +544,17 @@ export class Game {
   private computeFx(s: Settings): ShaderFeatures {
     const level = this.shaderFailed ? 'off' : s.shaders?.level ?? 'lite';
     return resolveFeatures({ level, toggles: s.shaders?.toggles ?? {} }, !!this.opts?.touch, this.governor.disabled);
+  }
+
+  /** Minimap / compass input: player position and heading plus nearby creatures and other players. */
+  mapInfo() {
+    const marks: { x: number; z: number; k: 'foe' | 'pet' | 'animal' | 'player' }[] = [];
+    for (const c of this.creatures.states) {
+      const pet = ((c.flags ?? 0) & 16) !== 0;
+      marks.push({ x: c.x, z: c.z, k: pet ? 'pet' : CREATURE_SPEC[c.kind]?.hostile ? 'foe' : 'animal' });
+    }
+    for (const r of this.remotes.values()) marks.push({ x: r.target.x, z: r.target.z, k: 'player' });
+    return { x: this.body.x, z: this.body.z, yaw: this.yaw, marks };
   }
 
   private traffic: SkyTraffic | null = null;

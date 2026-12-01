@@ -358,3 +358,43 @@ legend { color: var(--accent); padding: 0 0.4em; font-weight: 600; }
 .fx-list .toggle { display: block; }
 .fx-list .toggle.dim { opacity: 0.45; }
 .fx-list .fx-hint { display: block; color: var(--muted); font-size: 0.78em; margin-left: 1.6em; }
+
+/* ───── Graphics overhaul: minimap, compass, sci-fi HUD, loading screen ───── */
+.minimap { position: absolute; top: calc(10px + var(--safe-t)); right: calc(10px + var(--safe-r)); width: clamp(104px, 15vw, 168px); aspect-ratio: 1; border-radius: 50%;
+  border: 2px solid rgba(88, 224, 255, 0.55); box-shadow: 0 0 0 3px rgba(5, 6, 15, 0.55), 0 0 18px rgba(88, 224, 255, 0.25), inset 0 0 22px rgba(0, 0, 0, 0.6); overflow: hidden; background: rgba(5, 8, 20, 0.7); }
+.minimap canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.minimap::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(transparent 62%, rgba(88, 224, 255, 0.12) 63%, transparent 64%), repeating-radial-gradient(transparent 0 30%, rgba(88, 224, 255, 0.05) 30% 31%); pointer-events: none; }
+.minimap .mm-n { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); font-size: 10px; color: #ff6a6a; text-shadow: 0 1px 2px #000; }
+.touch .minimap, .is-touch .minimap { top: calc(66px + var(--safe-t)); }
+.compass { position: absolute; top: calc(6px + var(--safe-t)); left: 50%; transform: translateX(-50%); width: min(300px, 46vw); height: 22px; overflow: hidden;
+  background: linear-gradient(90deg, transparent, rgba(5, 8, 20, 0.6) 20%, rgba(5, 8, 20, 0.6) 80%, transparent); border-top: 1px solid rgba(88, 224, 255, 0.35); border-bottom: 1px solid rgba(88, 224, 255, 0.35);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+.compass-strip { position: absolute; left: 50%; top: 0; height: 100%; }
+.compass-strip span { position: absolute; top: 3px; transform: translateX(-50%); font-size: 9px; color: rgba(200, 230, 255, 0.55); font-family: ui-monospace, monospace; }
+.compass-strip span.major { font-size: 12px; top: 2px; color: #e8f6ff; font-weight: 700; }
+.compass i { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; transform: translateX(-50%); border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 6px solid var(--accent); }
+.hud.has-map .op-tracker { top: calc(186px + var(--safe-t)); }
+.hud.has-map .boss-bar { top: calc(34px + var(--safe-t)); }
+.hud.has-map .toasts { top: calc(64px + var(--safe-t)); }
+/* Sci-fi HUD chips: angled corners and a thin accent edge. */
+.hud .chip { border-radius: 3px; clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  background: linear-gradient(90deg, rgba(88, 224, 255, 0.14), rgba(5, 8, 20, 0.65) 40%); border: none; border-left: 2px solid var(--accent); letter-spacing: 0.02em; }
+.hud .hotbar { border: 1px solid rgba(88, 224, 255, 0.25); box-shadow: 0 0 14px rgba(88, 224, 255, 0.12); }
+/* Loading screen: a slowly turning planet with an orbit ring, title and percentage. */
+.loading { background: radial-gradient(ellipse at 50% 40%, #142048, #05060f 70%); gap: 10px; }
+.loading::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(1px 1px at 20% 30%, #fff8, transparent), radial-gradient(1px 1px at 70% 20%, #fff6, transparent),
+  radial-gradient(1.5px 1.5px at 85% 70%, #fff9, transparent), radial-gradient(1px 1px at 35% 80%, #fff5, transparent), radial-gradient(1px 1px at 55% 55%, #fff4, transparent), radial-gradient(1.5px 1.5px at 10% 60%, #fff7, transparent); pointer-events: none; }
+.loading-planet { position: relative; width: 110px; height: 110px; margin-bottom: 12px; }
+.loading-planet::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #9ae0ff, #2a70c8 45%, #0a1a40 75%);
+  box-shadow: inset -18px -10px 30px rgba(0, 0, 0, 0.6), 0 0 40px rgba(88, 180, 255, 0.35); animation: planet-spin 8s linear infinite; background-size: 200% 100%; }
+.loading-planet i { position: absolute; left: -30%; right: -30%; top: 42%; height: 16%; border-radius: 50%; border: 2px solid rgba(176, 124, 255, 0.7); transform: rotate(-14deg); animation: orbit-pulse 2.4s ease-in-out infinite; }
+.loading.planet-rubra .loading-planet::before { background: radial-gradient(circle at 35% 30%, #ffb08a, #c8503a 45%, #401008 75%); }
+.loading.planet-glacius .loading-planet::before { background: radial-gradient(circle at 35% 30%, #ffffff, #a8cce8 45%, #304a68 75%); }
+.loading.planet-umbra .loading-planet::before { background: radial-gradient(circle at 35% 30%, #d8a8ff, #7a4fc0 45%, #20103a 75%); }
+.loading.planet-pyra .loading-planet::before { background: radial-gradient(circle at 35% 30%, #ffd060, #e0502a 40%, #301010 75%); }
+.loading.planet-thalassa .loading-planet::before { background: radial-gradient(circle at 35% 30%, #c8fff8, #2ab8c8 45%, #0a3050 75%); }
+.loading-title { font-size: 0.8em; letter-spacing: 0.5em; color: var(--accent); opacity: 0.8; }
+.loading-pct { font-family: ui-monospace, monospace; font-size: 0.85em; color: var(--muted); }
+@keyframes planet-spin { from { background-position: 0% 0; } to { background-position: 200% 0; } }
+@keyframes orbit-pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .loading-planet::before, .loading-planet i { animation: none; } }

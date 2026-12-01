@@ -2,6 +2,7 @@ import { itemDef } from '@galactic/shared';
 import { missionDef, objectiveProgress } from '@galactic/game-core';
 import type { Game, Hud as HudState, Settings } from '../game/Game';
 import { ItemIcon } from './ItemIcon';
+import { Minimap } from './Minimap';
 
 const ABILITY_ICONS: Record<string, string> = { dash: '»', veil: '◐', barrier: '⬡', slam: '⤓', blink: '✦', pulse: '◎', restore: '✚' };
 
@@ -17,7 +18,8 @@ function Bar({ value, max, kind, label }: { value: number; max: number; kind: st
 export function Hud({ hud, game, settings }: { hud: HudState; game: Game; settings: Settings }) {
   const selected = hud.inventory[hud.selected];
   return (
-    <div className={`hud ${hud.underwater ? 'underwater' : ''} ${hud.cinematic ? 'in-cinematic' : ''}`}>
+    <div className={`hud ${hud.underwater ? 'underwater' : ''} ${hud.cinematic ? 'in-cinematic' : ''} ${settings.showMinimap !== false ? 'has-map' : ''}`}>
+      {settings.showMinimap !== false && <Minimap game={game} />}
       {hud.scoped ? <div className="scope-overlay" aria-hidden><i /></div> : <div className="crosshair" aria-hidden />}
       <div className="top-left">
         {hud.online && <span className={`chip ${hud.online.status}`}>● {hud.online.status === 'connected' ? `Online · ${hud.online.players} player${hud.online.players === 1 ? '' : 's'}` : hud.online.status}</span>}

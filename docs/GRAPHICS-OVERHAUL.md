@@ -120,3 +120,15 @@ limited to Cinematic.
   there would move existing rooms. That list is unchanged; Pyra and Thalassa are single-player planets for now.
 - Tests: `planets.test.ts` (lava seas without water, mostly-ocean Thalassa, dry spawn, spawn tables). 128/128 pass.
 - Screenshots: `planet-pyra-0.4.png`, `planet-pyra-0.02.png`, `planet-thalassa-0.38.png`.
+
+### Phase 9: HUD ✅ (loading screen 🟡 not visually verified)
+- **Minimap** (`ui/Minimap.tsx`, 2D canvas, no WebGL cost): north-up, 64×64 blocks with relief shading. Markers show
+  hostiles (red), pets and droids (green), animals (cream) and other players (cyan), plus a heading arrow. The terrain
+  layer (4,096 column scans) is redrawn only after moving 3+ blocks; markers and heading update about 6×/s. Settings
+  toggle: "Minimap and compass" (on by default). On touch devices it sits below the touch buttons.
+- **Compass strip** at top centre, showing N/E/S/W and 15° ticks with a heading marker.
+- **Sci-fi HUD:** chips with angled corners and a cyan accent edge; hotbar glow; the operation tracker, boss bar and
+  toasts move to make room for the map.
+- **Loading screen:** a turning planet in each world's colours (all 6 planets), orbit ring, title and percentage;
+  honours `prefers-reduced-motion`. Not visually verified yet: loading finished before the screenshot could be taken.
+- Screenshots: `hud-desktop.png`, `hud-ipad.png` (emulated iPad, touch layout).

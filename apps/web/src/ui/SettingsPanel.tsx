@@ -43,6 +43,7 @@ export function SettingsPanel({ settings, onChange, onClose, status }: { setting
         {q.antialias && <p className="hint">Anti-aliasing changes apply the next time you open a world.</p>}
         <label className="toggle"><input type="checkbox" checked={settings.distantTerrain} onChange={(e) => set('distantTerrain', e.target.checked)} /> Distant terrain (low-detail horizon out to {q.lodRadius} blocks)</label>
         <label className="toggle"><input type="checkbox" checked={settings.fpsCap30} onChange={(e) => set('fpsCap30', e.target.checked)} /> Cap at 30 FPS (saves battery, keeps tablets cool)</label>
+        <label className="toggle"><input type="checkbox" checked={settings.showMinimap !== false} onChange={(e) => set('showMinimap', e.target.checked)} /> Minimap and compass</label>
         <label className="toggle"><input type="checkbox" checked={settings.showStats} onChange={(e) => set('showStats', e.target.checked)} /> Show performance stats</label>
         <label className="range">Field of view <span>{settings.fov}°</span>
           <input type="range" min={55} max={100} value={settings.fov} onChange={(e) => set('fov', Number(e.target.value))} /></label>

@@ -110,14 +110,17 @@ export function GameView({ session, settings, onSettings, onQuit, onTravel }: {
   const quit = () => { game?.saveNow(); onQuit(); };
 
   return (
-    <div className="game-root">
+    <div className={`game-root ${touch ? 'is-touch' : ''}`}>
       <canvas ref={canvasRef} className="game-canvas" onClick={() => { if (overlay === 'none') game?.requestLock(); }} />
       {game && hud && (
         <>
           {hud.loading && (
-            <div className="loading">
+            <div className={`loading planet-${session.kind === 'single' ? session.save.planet : 'mp'}`}>
+              <div className="loading-planet" aria-hidden><i /></div>
+              <div className="loading-title">GALACTIC UNIVERSE</div>
               <h2>{session.kind === 'single' && session.save.ship?.boarded ? 'Dropping out of hyperspace…' : 'Entering atmosphere…'}</h2>
               <div className="progress"><div style={{ width: `${Math.round(hud.loadingProgress * 100)}%` }} /></div>
+              <div className="loading-pct">{Math.round(hud.loadingProgress * 100)}%</div>
               <p className="hint">Generating terrain on {session.kind === 'single' ? session.save.name : `room “${session.room}”`}</p>
             </div>
           )}
