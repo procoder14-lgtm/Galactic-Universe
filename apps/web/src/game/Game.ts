@@ -7,7 +7,7 @@ import {
   OFFHAND_SLOT, CREATURE_KINDS, CREATURE_SPEC, MACHINE_KINDS, creatureFlags, droidHarvest, TAME_FOOD, pelletDirs, CreatureSim, Inventory, MELEE_RANGE, World, breakTime, isRanged, meleeCooldown, meleeDamage, craft, eat, fallDamage, growCrops, moveBody, newVitals, raycastVoxels,
   tickVitals, tryBreak, tryPlace, buildOutpost, missionEvent, newMissionState, acceptMission, completeMission, buyItem, sellItem,
   missionDef, type MissionState, type ObjectiveType, planetSeed, travelSave, JUMP_FUEL, STATION_DECK,
-  ABILITIES, SUITS, XP_REWARDS, absorbDamage, addXp, blinkTarget, castAbility, damageMultiplier, mantleTarget, newCombatState,
+  ABILITIES, SUITS, XP_REWARDS, absorbDamage, addXp, autoJumpWanted, blinkTarget, castAbility, damageMultiplier, mantleTarget, newCombatState,
   newParkour, newProgression, rankUpAbility, rareDrop, sideWall, suitLook, tickCombat, unlockSuit, upgradeWeapon, wallAhead,
   weaponBonus, type CombatState, type ParkourState, type Progression, type SuitId, type AbilityId,
   OP_INFO, activateOperation, buildArena, buildBeacon, buildCitadel, buildFortress, buildResearchComplex, buildReactor, freeCaptive, garrison, opObjective,
@@ -250,6 +250,7 @@ export class Game {
   private remotes = new Map<string, RemotePlayer>();
   private myId: string | null = null;
   private wasInWater = false;
+  private autoJumpCd = 0;
   private muzzle = { t: 0, color: 0xffffff };
   private lightUniforms = newVoxelUniforms();
   /** Shader pack: which effects are running, the governor that can switch heavy ones off, and the voxel materials. */
@@ -2078,6 +2079,11 @@ export class Game {
       // parkour handled vertical motion
     } else {
       this.body.vy -= PLAYER.gravity * this.gravityScale * dt;
+      // Auto-jump (setting): a real jump when walking into a one-block step, instead of snapping up a block.
+      this.autoJumpCd -= dt;
+      const autoJump = this.opts.settings.autoJump && moving && this.autoJumpCd <= 0
+        && autoJumpWanted(this.body, wishX, wishZ, Math.hypot(this.body.vx, this.body.vz), (x, y, z) => this.world.solidAt(x, y, z));
+      if (autoJump) { this.jumpBuffer = 0.05; this.autoJumpCd = 0.3; }
       if ((this.jumpBuffer > 0 || jumpHeld) && this.coyote > 0 && this.body.vy <= 0.5) {
         this.body.vy = PLAYER.jumpVelocity;
         this.jumpBuffer = 0;
@@ -2086,7 +2092,7 @@ export class Game {
       }
     }
     const sliding = this.parkour.slideT > 0;
-    const impact = moveBody(this.body, dt, (x, y, z) => this.world.solidAt(x, y, z), { stepUp: this.opts.settings.autoJump && !this.flying, height: sliding ? 0.9 : undefined });
+    const impact = moveBody(this.body, dt, (x, y, z) => this.world.solidAt(x, y, z), { height: sliding ? 0.9 : undefined });
     if (this.flying && this.body.onGround && this.mode === 'creative' && this.body.vy <= 0 && !jumpHeld) this.flying = false;
     if (impact < 0 && this.mode === 'survival' && !water && !this.pendingSlam) {
       // Exosuits absorb more of a fall than bare survival gear.

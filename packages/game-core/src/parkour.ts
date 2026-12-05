@@ -37,6 +37,32 @@ export function wallAhead(b: Body, yaw: number, solid: SolidFn): boolean {
 }
 
 /**
+ * Auto-jump: should a player walking in direction (dirX, dirZ) hop up onto the block ahead?
+ * Only when the obstacle is exactly one block high, there is room to stand on it (2 free blocks) and head room
+ * above the player for the jump, and the player is heading into it rather than brushing past it at a shallow
+ * angle (e.g. walking along a low wall). `speed` (blocks/s) lets faster movement trigger a little earlier.
+ * Returns true to start a normal jump — a smooth arc instead of teleporting up a block.
+ */
+export function autoJumpWanted(b: Body, dirX: number, dirZ: number, speed: number, solid: SolidFn): boolean {
+  const len = Math.hypot(dirX, dirZ);
+  if (!b.onGround || len < 0.3 || b.vy > 0.5) return false;
+  const dx = dirX / len, dz = dirZ / len;
+  const foot = Math.floor(b.y + 0.05);
+  const cx = Math.floor(b.x), cz = Math.floor(b.z);
+  const reach = PLAYER.width / 2 + 0.12 + Math.min(0.35, speed * 0.05);
+  const px = b.x + dx * reach, pz = b.z + dz * reach;
+  const bx = Math.floor(px), bz = Math.floor(pz);
+  if (bx === cx && bz === cz) return false;
+  // Heading into the block's face, not sliding along it.
+  const toward = Math.max(bx !== cx ? Math.abs(dx) : 0, bz !== cz ? Math.abs(dz) : 0);
+  if (toward < 0.6) return false;
+  if (!solid(bx, foot, bz)) return false;                                // nothing to climb
+  if (solid(bx, foot + 1, bz) || solid(bx, foot + 2, bz)) return false;  // more than one block high, or no room on top
+  if (solid(cx, foot + 2, cz)) return false;                              // ceiling over the player: a jump would bonk
+  return true;
+}
+
+/**
  * Ledge mantle: a wall ahead whose top (within 2.6 blocks above the feet) has 2 free blocks above it.
  * Returns the y to stand on, or null.
  */

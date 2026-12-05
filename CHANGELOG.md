@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.1 — Auto-jump fix
+- **Auto-jump** now does a real jump (a smooth arc) when you walk into a one-block step. Before, it teleported you
+  up a whole block in one frame, which made the camera snap.
+- It no longer climbs low walls you are only walking alongside. It only triggers when you head into the step, the
+  step is exactly one block high, and there is room to stand on top and head room to jump.
+- Two-block walls are still never auto-climbed. Creatures keep their own step-up.
+
 ## 0.13.0 — The Galactic Codex
 - New **GALACTIC CODEX** button on the title screen, a holographic in-game encyclopedia and beginner guide:
   - Home page with a turning holographic galaxy showing the real planets (tap one to read about it), an animated
